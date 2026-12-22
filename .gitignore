@@ -1,0 +1,17 @@
+.env*
+*.key
+*.pem
+*.db*
+*.sqlite*
+*.log
+*.bundle
+*.zip
+.openai/
+.wrangler/
+dist/
+.venv/
+__pycache__/
+node_modules/
+.DS_Store
+chat.png
+list.png

@@ -1,0 +1,134 @@
+<!doctype html><html lang="zh-TW"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<link rel="manifest" href="app.webmanifest"><title>GoodGood Chat</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#e8e9ee;color:#21213b;font:16px system-ui,sans-serif}
+main{max-width:540px;margin:auto;height:100dvh;display:flex;flex-direction:column;background:#faf9f6;padding:max(16px,env(safe-area-inset-top)) 19px max(16px,env(safe-area-inset-bottom))}
+header,section,button,form,aside{display:flex;align-items:center;gap:11px}
+header{justify-content:space-between;font-size:14px;font-weight:700;color:#5143bd}
+button,select,input{font:inherit;border:none;color:inherit;background:transparent;cursor:pointer}
+select{padding:10px;border-radius:14px;background:#eeebfc}
+h1{font-size:32px;margin:30px 0 20px}
+small,time,footer{color:#696979;font-size:12px}
+#row{background:white;width:100%;border-radius:21px;padding:17px;text-align:left;box-shadow:0 3px 16px #26214409}
+i{display:grid;place-items:center;border-radius:50%;background:#ffdbbd;color:#853f28;font:700 20px system-ui;width:48px;height:48px;flex:none}
+i.a{background:#bde6de;color:#265553}
+article{flex:1;min-width:0}article div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;color:#65647a;margin-top:5px}
+strong{display:block;background:#5548cf;color:white;width:22px;border-radius:16px;text-align:center;font-size:13px;line-height:22px;margin:5px 0 0 auto}
+section{margin-top:15px;padding-bottom:14px;border-bottom:1px solid #e6e4df}
+#back{font-size:30px;width:38px;height:44px}
+#log{overflow:auto;flex:1;padding:8px 0 18px}aside{align-items:end;gap:7px;margin-top:13px}
+.mine{flex-direction:row-reverse}p{background:white;border-radius:19px 19px 19px 4px;padding:12px 16px;margin:0;max-width:74%;overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.55}
+.mine p,#send{background:#5748ca;color:white;border-radius:19px 19px 4px 19px}
+time{text-align:right;font-size:11px}center{margin:16px;color:#706e80;font-size:12px}
+form{background:white;padding:6px;border:1px solid #e5e3ef;border-radius:28px}
+input{min-width:0;flex:1;padding:9px;cursor:text}#send{border-radius:50%;width:44px;height:44px;justify-content:center;font-size:25px}
+footer{margin-top:auto;text-align:center;padding-top:12px}
+[hidden]{display:none!important}
+</style>
+<main>
+<header><span>∿　GoodGood Chat</span><select aria-label="測試身分" id="user"><option value="0">測試・小安</option><option value="1">測試・阿澄</option></select></header>
+<div id="list"><h1>聊天</h1>
+<button id="row"><i></i><article><b></b><div id="preview">同步中…</div></article><div><small id="stamp"></small><strong hidden></strong></div></button></div>
+<section hidden><button id="back" aria-label="回清單">‹</button><i></i><b></b></section>
+<div id="log" role="log" hidden></div>
+<form hidden><input maxlength="1000" placeholder="輸入訊息…" aria-label="輸入訊息" autocomplete="off"><button id="send" aria-label="傳送">↑</button></form>
+<footer><span id="status">連線中</span>　·　共用測試，請勿輸入個資</footer>
+</main>
+<script>
+const $=s=>document.querySelector(s), who=Number(location.search==='?b'), peer=who?'小安':'阿澄'
+$('#user').value=who
+$('#user').onchange=()=>location.href=who?'./':'?b'
+document.querySelectorAll('b').forEach(b=>b.textContent=peer)
+document.querySelectorAll('i').forEach(i=>{i.textContent=peer[1];if(who)i.className='a'})
+const log=$('#log'), input=$('input'), key='pending'+who
+let messages=[], queue=JSON.parse(localStorage.getItem(key)||'[]'), seen=0, reading=false, sending=false, connected=false
+const last=()=>messages.at(-1)?.[0]||0
+const clock=t=>new Date(t*1000).toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Asia/Taipei'})
+const delay=()=>new Promise(r=>setTimeout(r,1500))
+function status(){
+ $('#status').textContent=(connected?'已連線':'重新連線中')+(queue.length?'・待傳 '+queue.length:'')
+}
+async function post(path,data){
+ const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({who,...data}),signal:AbortSignal.timeout(path==='sync'?21000:6000)})
+ if(!r.ok)throw Error()
+ const [result,n]=await r.json()
+ seen=Math.max(n,seen)
+ connected=true;status()
+ return result
+}
+function draw(){
+ const rows=messages.concat(queue.filter(q=>!messages.some(m=>m[4]===q.token)).map(q=>[0,who,q.body,q.t]))
+ const m=rows.at(-1)
+ if(m){
+ $('#preview').textContent=(m[1]===who?'我：':'')+m[2]
+ $('#stamp').textContent=m[0]?clock(m[3]):'待傳'
+ }
+ const count=messages.filter(m=>m[0]>seen&&m[1]!==who).length
+ $('strong').hidden=!count;$('strong').textContent=count
+ if(log.hidden)return
+ const bottom=log.scrollHeight-log.clientHeight-log.scrollTop<50
+ log.replaceChildren()
+ let date=''
+ for(const [id,s,body,t] of rows){
+ const day=new Date(t*1000).toLocaleDateString('zh-TW',{timeZone:'Asia/Taipei'})
+ if(date!==day){date=day;const d=document.createElement('center');d.textContent=date;log.append(d)}
+ const a=document.createElement('aside')
+ a.innerHTML='<p></p><time></time>'
+ a.firstChild.textContent=body
+ if(s===who)a.className='mine'
+ a.lastChild.innerText=(s===who?(id?'已送出':'待傳送')+'\n':'')+clock(t)
+ log.append(a)
+ }
+ if(bottom)log.scrollTop=log.scrollHeight
+ mark()
+}
+async function mark(){
+ if(reading||log.hidden||document.hidden||last()<=seen||log.scrollHeight-log.clientHeight-log.scrollTop>50)return
+ reading=true
+ try{await post('read',{upto:last()})}catch{await delay()}
+ reading=false
+ if(last()>seen)mark()
+}
+log.onscroll=mark;document.onvisibilitychange=mark
+function route(){
+ const open=location.hash==='#chat'
+ $('#list').hidden=open
+ log.hidden=$('section').hidden=$('form').hidden=!open
+ draw();if(open){log.scrollTop=log.scrollHeight;mark()}
+}
+$('#row').onclick=()=>location.hash='chat'
+$('#back').onclick=()=>{history.replaceState(null,'',location.pathname+location.search);route()}
+onhashchange=route
+async function flush(){
+ if(sending)return
+ sending=true
+ while(queue.length){
+ try{
+ const m=await post('send',queue[0])
+ if(m[0]===last()+1)messages.push(m)
+ queue.shift();localStorage.setItem(key,JSON.stringify(queue));draw();status()
+ }catch{connected=false;status();await delay()}
+ }
+ sending=false
+}
+$('form').onsubmit=e=>{
+ e.preventDefault()
+ const body=input.value.trim()
+ if(!body)return
+ const token=Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('')
+ queue.push({token,body,t:Date.now()/1000})
+ localStorage.setItem(key,JSON.stringify(queue))
+ input.value='';input.focus();draw();log.scrollTop=log.scrollHeight;flush()
+}
+async function sync(){
+ for(;;){if(document.hidden){await delay();continue}
+ try{
+ const batch=await post('sync',{cursor:last()})
+ for(const m of batch)if(m[0]>last())messages.push(m)
+ if(batch.length||log.hidden)draw();if(batch.length<100&&window.shortPoll)await delay()
+ }catch{connected=false;status();await delay()}
+ }
+}
+route();sync();flush()
+</script></html>
