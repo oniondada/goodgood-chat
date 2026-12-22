@@ -44,6 +44,11 @@ document.querySelectorAll('b').forEach(b=>b.textContent=peer)
 document.querySelectorAll('i').forEach(i=>{i.textContent=peer[1];if(who)i.className='a'})
 const log=$('#log'), input=$('input'), key='pending'+who
 let messages=[], queue=JSON.parse(localStorage.getItem(key)||'[]'), seen=0, reading=false, sending=false, connected=false
+const draft='draft'+who, recent='recent'+who
+input.value=localStorage.getItem(draft)||''
+input.oninput=()=>localStorage.setItem(draft,input.value)
+if(!window.shortPoll&&'serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{})
+let cached=false
 let older=false, earlierUnread=0, loading=false
 async function historyPage(){
  if(loading)return
@@ -51,9 +56,10 @@ async function historyPage(){
  const button=$('#older')
  if(button)button.textContent='載入中…'
  try{
- const [page,more,count]=await post('history',{before:messages[0]?.[0]})
+ const [page,more,count]=await post('history',{before:button?messages[0]?.[0]:undefined})
  const offset=log.scrollHeight-log.scrollTop
- messages.unshift(...page)
+ if(!button){messages=page;cached=false}
+ else messages.unshift(...page)
  older=more
  earlierUnread=count
  draw(true)
@@ -80,13 +86,16 @@ async function post(path,data){
  return result
 }
 function draw(prepending=false){
+ if(!cached&&messages.length){
+ try{localStorage.setItem(recent,JSON.stringify(messages.slice(-50)))}catch{}
+ }
  const rows=messages.concat(queue.filter(q=>!messages.some(m=>m[4]===q.token)).map(q=>[0,who,q.body,q.t]))
  const m=rows.at(-1)
  if(m){
  $('#preview').textContent=(m[1]===who?'我：':'')+m[2]
  $('#stamp').textContent=m[0]?clock(m[3]):'待傳'
  }
- const count=(messages.length&&seen<messages[0][0]?earlierUnread:0)+messages.filter(m=>m[0]>seen&&m[1]!==who).length
+ const count=cached?0:(messages.length&&seen<messages[0][0]?earlierUnread:0)+messages.filter(m=>m[0]>seen&&m[1]!==who).length
  $('strong').hidden=!count;$('strong').textContent=count
  if(log.hidden)return
  const bottom=log.scrollHeight-log.clientHeight-log.scrollTop<50
@@ -114,7 +123,7 @@ function draw(prepending=false){
  mark()
 }
 async function mark(){
- if(reading||log.hidden||document.hidden||last()<=seen||log.scrollHeight-log.clientHeight-log.scrollTop>50)return
+ if(cached||reading||log.hidden||document.hidden||last()<=seen||log.scrollHeight-log.clientHeight-log.scrollTop>50)return
  reading=true
  try{await post('read',{upto:last()})}catch{await delay()}
  reading=false
@@ -136,7 +145,7 @@ async function flush(){
  while(queue.length){
  try{
  const m=await post('send',queue[0])
- if(last()&&m[0]===last()+1)messages.push(m)
+ if(!cached&&last()&&m[0]===last()+1)messages.push(m)
  queue.shift();localStorage.setItem(key,JSON.stringify(queue));draw();status()
  }catch{connected=false;status();await delay()}
  }
@@ -149,17 +158,21 @@ $('form').onsubmit=e=>{
  const token=Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('')
  queue.push({token,body,t:Date.now()/1000})
  localStorage.setItem(key,JSON.stringify(queue))
- input.value='';input.focus();draw();log.scrollTop=log.scrollHeight;flush()
+ localStorage.removeItem(draft);input.value='';input.focus();draw();log.scrollTop=log.scrollHeight;flush()
 }
 async function sync(){
  for(;;){if(document.hidden){await delay();continue}
  try{
- if(!last()){await historyPage();continue}
+ if(cached||!last()){await historyPage();continue}
  const batch=await post('sync',{cursor:last()})
  for(const m of batch)if(m[0]>last())messages.push(m)
  if(batch.length||log.hidden)draw();if(batch.length<100&&window.shortPoll)await delay()
  }catch{connected=false;status();await delay()}
  }
+}
+if(!window.shortPoll){
+ messages=JSON.parse(localStorage.getItem(recent)||'[]')
+ cached=messages.length>0
 }
 route();sync();flush()
 </script></html>

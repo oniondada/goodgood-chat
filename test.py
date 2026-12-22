@@ -2,7 +2,7 @@ from playwright.sync_api import sync_playwright, expect
 import os, subprocess, sys, tempfile, time, shutil
 with tempfile.TemporaryDirectory() as d, sync_playwright() as pw:
     def start():
-        p=subprocess.Popen([sys.executable,'server.py'],env=dict(os.environ,PORT='8119',DB=d+'/test.db'),stderr=subprocess.DEVNULL)
+        p=subprocess.Popen(([os.environ['CHAT_BIN']] if 'CHAT_BIN' in os.environ else [sys.executable,'server.py']),env=dict(os.environ,PORT='8119',DB=d+'/test.db'),stderr=subprocess.DEVNULL)
         time.sleep(.3)
         assert p.poll() is None
         return p
@@ -34,8 +34,17 @@ with tempfile.TemporaryDirectory() as d, sync_playwright() as pw:
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
         print('PASS two-way, unread, viewport 390x844 & 360x740')
         p.terminate();p.wait()
+        a.evaluate('navigator.serviceWorker.ready.then(()=>true)')
+        a.fill('input','離線草稿')
+        a.reload()
+        expect(a.locator('input')).to_have_value('離線草稿')
+        expect(a.locator('p').last).to_have_text('蛋餅加辣，謝謝你！')
         send(a,'重連測試')
         a.wait_for_selector('text=待傳送')
+        a.reload()
+        expect(a.locator('input')).to_have_value('')
+        expect(a.locator('p').last).to_have_text('重連測試')
+        print('PASS offline reload, draft, outbox')
         p=start()
         expect(b.locator('p').last).to_have_text('重連測試',timeout=25000)
         expect(a.locator('#status')).to_have_text('已連線')

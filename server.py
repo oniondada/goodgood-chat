@@ -32,6 +32,8 @@ class Handler(BaseHTTPRequestHandler):
         page = self.path.split('?')[0]
         if page in ('/','/index.html'):
             self.reply((base/'index.html').read_bytes(),'text/html; charset=utf-8')
+        elif page == '/sw.js':
+            self.reply((base/'sw.js').read_bytes(),'text/javascript')
         elif page == '/app.webmanifest':
             self.reply((base/'app.webmanifest').read_bytes(),'application/manifest+json')
         else:

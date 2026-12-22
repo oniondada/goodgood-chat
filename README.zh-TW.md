@@ -1,5 +1,8 @@
 # GoodGood Chat · 0.1.0-rc.1
 
+[Go 同步實驗與測試](docs/GO.md) · [產品規格與路線圖](docs/ROADMAP.md)
+
+
 [English](README.md) · [參與開發](CONTRIBUTING.md) · [安全說明](SECURITY.md)
 
 用手機瀏覽器體驗雙人文字聊天。以原生 HTML、CSS、JavaScript、系統字型和 Python 標準庫完成，核心服務無須安裝套件。

@@ -1,5 +1,8 @@
 # GoodGood Chat · 0.1.0-rc.1
 
+[Go sync experiment](docs/GO.md) · [Roadmap](docs/ROADMAP.md)
+
+
 [繁體中文](README.zh-TW.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 A mobile-first chat prototype exploring how little infrastructure a two-person conversation needs. The Traditional Chinese UI uses browser APIs and system fonts. The default server has no pip dependencies.
