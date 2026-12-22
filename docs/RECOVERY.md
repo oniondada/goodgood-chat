@@ -1,0 +1,12 @@
+# Device recovery experiment · 本機恢復威脅模型
+
+Only synthetic data. After process death, sign in online and fetch current contacts before showing history or retrying. An offline cold start remains locked. A running foreground session can queue drafts and sends. The Go service remains able to read messages.
+
+- Server-issued account slot separates records. Require the same account, peer, room, current friendship and binding before hydration. The Go database uses monotonic room IDs and checks membership on every send. Restoring or cloning a server database across deployments is outside this local experiment.
+- Save the latest 50 loaded messages per room, draft and ordered queue including original retry tokens. Serialize snapshots and deletion in a single Flutter isolate. Lost acknowledgements reuse the same server deduplication key. No password, cookie or login session goes into the record.
+- iOS uses a non-synchronizing [passcode-bound Keychain item](https://developer.apple.com/documentation/security/ksecattraccessiblewhenpasscodesetthisdeviceonly). Android uses [Android Keystore](https://developer.android.com/privacy-and-security/keystore) AES-GCM with provider IV and a no-backup AtomicFile per slot. No new external library. Hardware backing and biometric presence are not guaranteed. Android does not require an unlock per read.
+- Logout and observed authorization failure clear memory and request deletion. Blocking drops the conversation. Killing the app before a write or deletion finishes, storage errors and stale backups can leave previous data. Same-account reauthentication can recover a prior queue. Local expiry while the process was dead cannot be distinguished from restart. Remote revocation requires connectivity.
+- The 64 KiB aggregate cap is experimental. Platform limits may be lower. Storage failure displays a warning and permits memory-only use, with no plaintext fallback. Writes on the platform thread and per-edit snapshots require profiling. A compromised OS, unlocked device, keyboard history, screenshots, rollback and forensic erasure remain outside scope.
+- Run python3 smoke.py in mobile with the documented SDK. Model tests replace storage and network with controlled doubles. The separate TLS widget test uses real Go. Before enabling real data, test process kill, passcode removal, device lock, interrupted deletion, storage pressure, reinstall and key invalidation on physical devices. Desktop storage is disabled pending platform review.
+
+手機重啟需先上線驗證。裝置儲存失敗時只保留記憶體，舊快照可能仍存在。登出、失效與封鎖清除需真機斷電及故障驗收。禁止輸入真實資料。未實作端對端加密。

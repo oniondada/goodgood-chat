@@ -12,13 +12,17 @@
 3. 群組、圖片、檔案、免費自製貼圖，驗證成員權限與流量上限。
 4. 免費收回、編輯、預約、已讀開關及工作／私人通知。明示收回不能保證移除對方已保存的副本。
 5. 匯出、備份還原演練、效能與安全審查。
-6. 封閉測試，記錄真機與弱網回歸。語音視訊、桌面、企業管理另期評估。
+6. 封閉測試，記錄真機與弱網回歸。語音視訊、企業管理另期評估。
 
 ## 架構決策
 保留 Python 基線。先讓 Go 共用現有 HTTP 契約和 SQLite 測試，再評估 WebSocket、Protobuf、PostgreSQL 和可攜 Docker 部署。需要時再引入 Redis/NATS、R2/S3、APNs/FCM 或 WebRTC。台灣區雲端與物件儲存須先比較成本，不預設採購。
-手機優先比較 Swift/Kotlin 的平台整合與 Flutter 的單人維護成本，也評估 KMP/Rust 共用同步核心。用同一批對話、相同裝置與網路再決定。
+採用 Flutter 共用原生客戶端核心及 Go API。保留瀏覽器專用傳輸層並以相同合約測試。
 每版記錄安裝大小、冷啟至可讀時間、記憶體峰值、固定工作量耗電及雙端延遲 p50/p95。標出裝置、樣本、網路與未測項，後端數據不得替代真機結果。
 
 ## 已選定 Flutter + Go / Client decision
 以 Flutter 共用 iOS / Android 介面，Go 提供帳號與訊息服務，保留 PWA 作效能對照。下一步驗證平台安全儲存、實機弱網和記憶體，未通過前不啟用明文持久化。
 Flutter is the chosen shared client. Keep Go and the web comparison baseline. Gate durable storage on platform key protection, revocation and real-device recovery tests. [Build and test](../mobile/README.md).
+
+## Required releases · 必要交付
+Android、iOS、Windows、macOS、Linux 可安裝原生版本與 Chrome、Edge、Safari、Firefox 網頁版皆為正式交付必要項。Phase 2 先驗證受保護的恢復、同步及各平台基線。未完成基本驗收前不進入 Phase 3。
+All platforms require the [acceptance matrix](PLATFORMS.md). Track native recovery separately from E2EE.

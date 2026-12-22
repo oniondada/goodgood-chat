@@ -10,3 +10,8 @@
 先以隔離原型評估完整 Matrix 技術棧的用量、安裝大小與離線恢復，再決定是否值得改動現有後端。若保留自有服務，另評估 libsignal 整合與授權，不自行拼裝協定。
 
 進入封閉測試前須完成威脅模型、裝置綁定與驗證、金鑰變更告警、撤銷、離線亂序和重播測試、裝置遺失與加密備份還原、通知內容最小化、跨平台互通、版本維護責任及獨立安全審查。另列服務端可見的中繼資料。未通過前不標示 E2EE。
+
+## Phase 2 decision · isolated evaluation only
+Keep the MIT client free of libsignal dependencies. Evaluate the complete Matrix Rust SDK with a disposable Matrix homeserver separately. Check the [upstream license](https://github.com/matrix-org/matrix-rust-sdk/blob/main/LICENSE), exact revision, transitive licenses and notices before linking. No SDK is linked here.
+
+Verify two devices for A and one for B. Capture server storage and push payloads for a unique synthetic marker, check that neither exposes message text, revoke A2, rotate sessions and verify A2 cannot decrypt subsequent messages. Exercise new-device verification, lost keys, replay, out-of-order delivery and recovery. Record metadata, cold-start, memory and binary cost. Require independent review and a Go interoperability decision before adoption. No E2EE claim.

@@ -1,10 +1,21 @@
+import 'dart:io';
+
+import 'recovery.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'api.dart';
 import 'model.dart';
 
-void main() => runApp(GoodGood(ChatModel(ChatApi.new)));
+void main() => runApp(
+  GoodGood(
+    ChatModel(
+      ChatApi.new,
+      storage: Platform.isAndroid || Platform.isIOS ? Recovery() : null,
+    ),
+  ),
+);
 
 class GoodGood extends StatefulWidget {
   final ChatModel model;
@@ -77,6 +88,7 @@ class _AppState extends State<GoodGood> with WidgetsBindingObserver {
                       padding: const EdgeInsets.all(8),
                       child: Text(m.notice),
                     ),
+                  if (m.storageWarning.isNotEmpty) Text(m.storageWarning),
                   if (m.offline) const Text('連線中斷 · 自動重試中'),
                   Expanded(
                     child: m.checking
@@ -283,6 +295,7 @@ class _Room extends State<Room> {
   void initState() {
     super.initState();
     widget.m.atBottom = true;
+    body.text = widget.v.draft;
     scroll.addListener(visible);
   }
 
@@ -352,6 +365,7 @@ class _Room extends State<Room> {
               Expanded(
                 child: TextField(
                   controller: body,
+                  onChanged: (text) => widget.m.draft(widget.v, text),
                   key: const Key('body'),
                   autocorrect: false,
                   enableSuggestions: false,

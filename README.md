@@ -1,5 +1,7 @@
 # GoodGood Chat · 0.1.0-rc.1
 
+Required releases include Android, iOS, installable native Windows, macOS and Linux clients, and web access in Chrome, Edge, Safari and Firefox. See [acceptance gates](docs/PLATFORMS.md) and [experimental device recovery](docs/RECOVERY.md). All release gates remain open.
+
 [Flutter + Go development client](mobile/README.md) · Mobile sources and real HTTPS tests. The web baseline remains available below.
 
 [Mobile architecture decision](docs/ADR-002-mobile.md) · [Benchmark kit](bench/README.md)
