@@ -1,5 +1,7 @@
 # GoodGood Chat · 0.1.0-rc.1
 
+[Flutter + Go development client](mobile/README.md) · Mobile sources and real HTTPS tests. The web baseline remains available below.
+
 [Mobile architecture decision](docs/ADR-002-mobile.md) · [Benchmark kit](bench/README.md)
 
 [Phase 2b · Opt-in offline snapshots](docs/OFFLINE.md)

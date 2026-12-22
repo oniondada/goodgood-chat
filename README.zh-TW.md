@@ -1,5 +1,7 @@
 # GoodGood Chat · 0.1.0-rc.1
 
+[Flutter + Go 手機開發版](mobile/README.md) · 本機 HTTPS 雙帳號測試。下方保留網頁基準版。
+
 [手機技術選型](docs/ADR-002-mobile.md) · [測試方法及原始數據](bench/README.md)
 
 [第二階段 B · 限時離線副本與解鎖](docs/OFFLINE.md)

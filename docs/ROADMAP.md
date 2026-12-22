@@ -18,3 +18,7 @@
 保留 Python 基線。先讓 Go 共用現有 HTTP 契約和 SQLite 測試，再評估 WebSocket、Protobuf、PostgreSQL 和可攜 Docker 部署。需要時再引入 Redis/NATS、R2/S3、APNs/FCM 或 WebRTC。台灣區雲端與物件儲存須先比較成本，不預設採購。
 手機優先比較 Swift/Kotlin 的平台整合與 Flutter 的單人維護成本，也評估 KMP/Rust 共用同步核心。用同一批對話、相同裝置與網路再決定。
 每版記錄安裝大小、冷啟至可讀時間、記憶體峰值、固定工作量耗電及雙端延遲 p50/p95。標出裝置、樣本、網路與未測項，後端數據不得替代真機結果。
+
+## 已選定 Flutter + Go / Client decision
+以 Flutter 共用 iOS / Android 介面，Go 提供帳號與訊息服務，保留 PWA 作效能對照。下一步驗證平台安全儲存、實機弱網和記憶體，未通過前不啟用明文持久化。
+Flutter is the chosen shared client. Keep Go and the web comparison baseline. Gate durable storage on platform key protection, revocation and real-device recovery tests. [Build and test](../mobile/README.md).
