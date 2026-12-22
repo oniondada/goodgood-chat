@@ -1,5 +1,7 @@
 # GoodGood Chat · 0.1.0-rc.1
 
+[Mobile architecture decision](docs/ADR-002-mobile.md) · [Benchmark kit](bench/README.md)
+
 [Phase 2b · Opt-in offline snapshots](docs/OFFLINE.md)
 
 **Phase 2a** · [Local HTTPS accounts and friends](docs/ACCOUNTS.md) — run `./run-accounts.sh`. The demo below remains separate and unauthenticated.
