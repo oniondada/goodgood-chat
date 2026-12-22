@@ -35,4 +35,8 @@ The browser test uses a temporary DB on port 8119, writes list.png and chat.png,
 ## Boundaries and roadmap
 Both roles share plaintext data. Anyone with access can impersonate either role. Background sync pauses, clearing browser storage loses pending sends, and history loads fully on refresh. Thread-per-request and a shared lock suit small demos. Next: bounded history, access controls and abuse prevention, then key management and E2EE review, native clients and push notifications. None of those production features ship here.
 
-AI-assisted development used Codex for implementation, test scenarios and documentation under human product direction. Only synthetic fixtures are included. No third-party library or artwork is bundled. Playwright and Chromium are separately installed test tools. License selection is pending.
+## AI-assisted development
+Adam Chung leads the project and defines the product direction. Codex assisted with implementation, test scenarios and documentation. Only synthetic fixtures are included. No third-party library or artwork is bundled. Playwright and Chromium are separately installed test tools.
+
+## License
+[MIT](LICENSE) · Copyright (c) 2026 Adam Chung
