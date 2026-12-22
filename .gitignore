@@ -15,3 +15,7 @@ node_modules/
 .DS_Store
 chat.png
 list.png
+
+*.crt
+*.p12
+/accounts

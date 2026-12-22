@@ -1,0 +1,31 @@
+<!doctype html><html lang="zh-TW"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
+<title>GoodGood Chat</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;background:#faf9f6;color:#232039;font:16px system-ui;max-width:520px;padding:18px}
+header,article,form,nav{display:flex;align-items:center;gap:8px}header{justify-content:space-between;color:#5241b7}h1{font-size:26px}
+section,article{background:white;border-radius:18px;padding:14px;margin:14px 0}section form{display:grid}
+button,input{min-width:0;font:inherit;border:0;padding:11px;border-radius:12px}
+input{background:#f2f2f7;width:100%}button{background:#5947c5;color:white;cursor:pointer;white-space:nowrap}
+.alt{color:#5241b7;background:#eeeafd}small,footer,time{font-size:13px;color:#646277}
+article span{flex:1;overflow-wrap:anywhere}article{flex-wrap:wrap}#code{font:14px monospace}
+#log{height:52dvh;overflow:auto}p{width:fit-content;max-width:80%;background:white;padding:12px;border-radius:16px;overflow-wrap:anywhere;white-space:pre-wrap}
+.mine{margin-left:auto;background:#e6e1ff}time{display:block;font-size:11px}footer{margin-top:20px}
+[hidden]{display:none!important}output{display:block;color:#9a4315;margin-top:10px}
+</style>
+<header><b>∿　GoodGood Chat</b><button id="logout" hidden class="alt">登出</button></header>
+<output role="status"></output>
+<section id="auth" hidden><h1>開始聊天</h1>
+<form id="login"><input id="name" placeholder="帳號" autocomplete="username" required pattern="[a-zA-Z0-9_]{3,32}" maxlength="32">
+<small>3–32 個英文字母、數字或底線</small>
+<input id="password" placeholder="密碼" type="password" autocomplete="current-password" required>
+<small>密碼長度 12–72 位元組，請用測試專用密碼。</small>
+<button>登入</button><button class="alt" value="register">註冊</button></form></section>
+<div id="home" hidden><h1 id="title"></h1>
+<section><label>我的好友碼<input id="code" readonly></label>
+<form id="invite"><input placeholder="貼上好友碼" id="friend" required pattern="[a-f0-9]{32}"><button>送出邀請</button></form></section>
+<h2>好友與邀請</h2><div id="contacts"></div></div>
+<div id="chat" hidden><nav><button id="back" class="alt">返回</button><b id="peer"></b></nav>
+<div id="log"></div><form id="send"><input id="body" placeholder="輸入訊息" maxlength="1000" autocomplete="off" required><button>傳送</button></form></div>
+<footer>本機測試版 · 未提供端對端加密<br>請只使用虛構資料，離開頁面將清除未送草稿。</footer>
+<script src="/account.js"></script></html>

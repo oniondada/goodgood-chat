@@ -1,0 +1,317 @@
+// Local account prototype. Run on a dedicated HTTPS origin.
+package main
+
+import (
+	"crypto/rand"
+	"database/sql"
+	_ "embed"
+	"encoding/hex"
+	"encoding/json"
+	_ "github.com/mattn/go-sqlite3"
+	"golang.org/x/crypto/bcrypt"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+)
+
+//go:embed account.html
+var html []byte
+
+//go:embed account.js
+var js []byte
+
+const cookieName = "__Host-gg"
+const lifetime = 8 * time.Hour
+const cost = 11
+
+var valid = regexp.MustCompile("^[a-z0-9_]{3,32}$")
+var codePattern = regexp.MustCompile("^[a-f0-9]{32}$")
+
+type session struct {
+	user, csrf string
+	expires    time.Time
+}
+type app struct {
+	db       *sql.DB
+	host     string
+	dummy    []byte
+	mu       sync.Mutex
+	sessions map[string]session
+	hits     map[string]int
+	reset    time.Time
+}
+type input struct {
+	Name, Password, Code, Body, Token string
+	Room, Before                      int64
+}
+type result struct {
+	status int
+	value  any
+}
+
+var denied = result{403, "拒絕存取"}
+var bad = result{400, "請檢查輸入"}
+var ok = result{200, true}
+
+func random(n int) string {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(b)
+}
+func must(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+func newApp(path, host string) *app {
+	db, err := sql.Open("sqlite3", path)
+	must(err)
+	db.SetMaxOpenConns(1)
+	_, err = db.Exec(`
+ CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY,hash BLOB NOT NULL,code TEXT UNIQUE);
+ CREATE TABLE IF NOT EXISTS links(id INTEGER PRIMARY KEY AUTOINCREMENT,src TEXT,dst TEXT,state TEXT);
+ CREATE UNIQUE INDEX IF NOT EXISTS pair ON links(min(src,dst),max(src,dst));
+ CREATE TABLE IF NOT EXISTS texts(id INTEGER PRIMARY KEY,room INTEGER,sender TEXT,body TEXT,stamp INTEGER,token TEXT,UNIQUE(room,sender,token));
+ CREATE INDEX IF NOT EXISTS history ON texts(room,id);
+ `)
+	must(err)
+	dummy, err := bcrypt.GenerateFromPassword([]byte(random(24)), cost)
+	must(err)
+	return &app{db: db, host: host, dummy: dummy, sessions: map[string]session{}}
+}
+func (a *app) limit(key string, max int) bool {
+	if !time.Now().Before(a.reset) {
+		a.hits = map[string]int{}
+		a.reset = time.Now().Add(time.Minute)
+	}
+	a.hits[key]++
+	return a.hits[key] > max
+}
+func (a *app) exec(q string, args ...any) {
+	_, err := a.db.Exec(q, args...)
+	must(err)
+}
+func (a *app) list(q string, args ...any) [][]any {
+	rows, err := a.db.Query(q, args...)
+	must(err)
+	defer rows.Close()
+	cols, err := rows.Columns()
+	must(err)
+	out := [][]any{}
+	for rows.Next() {
+		vals := make([]any, len(cols))
+		dest := make([]any, len(cols))
+		for i := range vals {
+			dest[i] = &vals[i]
+		}
+		must(rows.Scan(dest...))
+		out = append(out, vals)
+	}
+	must(rows.Err())
+	return out
+}
+func setCookie(w http.ResponseWriter, id string, age int) {
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: id, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode, MaxAge: age})
+}
+func (a *app) login(w http.ResponseWriter, path string, p input, old string) result {
+	name := strings.ToLower(p.Name)
+	if a.limit("global", 40) || a.limit("user:"+name, 6) {
+		return result{429, "嘗試過多，請稍後再試"}
+	}
+	if !valid.MatchString(name) || len(p.Password) < 12 || len(p.Password) > 72 {
+		return bad
+	}
+	if path == "/register" {
+		hash, err := bcrypt.GenerateFromPassword([]byte(p.Password), cost)
+		must(err)
+		a.exec("INSERT INTO users VALUES(?,?,?) ON CONFLICT(name) DO NOTHING", name, hash, random(16))
+		return result{200, "若帳號可用，已完成註冊。請登入。"}
+	}
+	var hash []byte
+	err := a.db.QueryRow("SELECT hash FROM users WHERE name=?", name).Scan(&hash)
+	if err == sql.ErrNoRows {
+		hash = a.dummy
+	} else {
+		must(err)
+	}
+	if bcrypt.CompareHashAndPassword(hash, []byte(p.Password)) != nil || err != nil {
+		return result{401, "帳號或密碼錯誤"}
+	}
+	delete(a.sessions, old)
+	id := random(32)
+	a.sessions[id] = session{name, random(32), time.Now().Add(lifetime)}
+	setCookie(w, id, int(lifetime.Seconds()))
+	return ok
+}
+
+// Serialize relationship checks and writes so a simultaneous block cannot race a send.
+func (a *app) action(w http.ResponseWriter, r *http.Request, p input) result {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for id, s := range a.sessions {
+		if !time.Now().Before(s.expires) {
+			delete(a.sessions, id)
+		}
+	}
+	id := ""
+	if c, err := r.Cookie(cookieName); err == nil {
+		id = c.Value
+	}
+	path := r.URL.Path
+	s, found := a.sessions[id]
+	if path == "/register" || path == "/login" {
+		if found {
+			return result{409, "請先登出"}
+		}
+		return a.login(w, path, p, id)
+	}
+	if !found {
+		return result{401, "請重新登入"}
+	}
+	me := s.user
+	if path == "/me" {
+		var code string
+		must(a.db.QueryRow("SELECT code FROM users WHERE name=?", me).Scan(&code))
+		return result{200, []string{me, s.csrf, code}}
+	}
+	if r.Header.Get("X-Session") != s.csrf {
+		return denied
+	}
+	switch path {
+	case "/logout":
+		delete(a.sessions, id)
+		setCookie(w, "", -1)
+		return ok
+	case "/contacts":
+		return result{200, a.list(`SELECT id,src,dst,state FROM links WHERE src=? OR (dst=? AND state!='blocked') ORDER BY id DESC`, me, me)}
+	case "/invite":
+		if a.limit("invite:"+me, 20) {
+			return result{429, "請稍後再試"}
+		}
+		if !codePattern.MatchString(p.Code) {
+			return bad
+		}
+		a.exec("INSERT OR IGNORE INTO links(src,dst,state) SELECT ?,name,'pending' FROM users WHERE code=? AND name!=?", me, p.Code, me)
+		return ok
+	}
+	var src, dst, state string
+	err := a.db.QueryRow("SELECT src,dst,state FROM links WHERE id=? AND (src=? OR dst=?)", p.Room, me, me).Scan(&src, &dst, &state)
+	if err == sql.ErrNoRows {
+		return denied
+	}
+	must(err)
+	peer := src
+	if me == src {
+		peer = dst
+	}
+	if state == "blocked" {
+		if path != "/unblock" || me != src {
+			return denied
+		}
+		a.exec("DELETE FROM links WHERE id=?", p.Room)
+		return ok
+	}
+	switch path {
+	case "/block":
+		a.exec("UPDATE links SET src=?,dst=?,state='blocked' WHERE id=?", me, peer, p.Room)
+		return ok
+	case "/accept", "/reject":
+		if dst != me || state != "pending" {
+			return denied
+		}
+		if path == "/accept" {
+			a.exec("UPDATE links SET state='friends' WHERE id=?", p.Room)
+		} else {
+			a.exec("DELETE FROM links WHERE id=?", p.Room)
+		}
+		return ok
+	}
+	if state != "friends" {
+		return denied
+	}
+	switch path {
+	case "/sync":
+		if p.Before < 0 {
+			return bad
+		}
+		return result{200, a.list("SELECT id,sender,body,stamp FROM texts WHERE room=? AND (?=0 OR id<?) ORDER BY id DESC LIMIT 50", p.Room, p.Before, p.Before)}
+	case "/send":
+		body := strings.TrimSpace(p.Body)
+		if len(body) == 0 || len([]rune(body)) > 1000 || !codePattern.MatchString(p.Token) {
+			return bad
+		}
+		a.exec("INSERT OR IGNORE INTO texts(room,sender,body,stamp,token) VALUES(?,?,?,?,?)", p.Room, me, body, time.Now().Unix(), p.Token)
+		var original string
+		must(a.db.QueryRow("SELECT body FROM texts WHERE room=? AND sender=? AND token=?", p.Room, me, p.Token).Scan(&original))
+		if original != body {
+			return result{409, "重送內容不一致"}
+		}
+		return ok
+	}
+	return bad
+}
+func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	defer func() {
+		if recover() != nil {
+			http.Error(w, "internal error", 500)
+		}
+	}()
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	if r.Host != a.host || r.TLS == nil {
+		http.Error(w, "invalid host", 403)
+		return
+	}
+	if r.Method == "GET" {
+		switch r.URL.Path {
+		case "/":
+			w.Header().Set("Content-Type", "text/html;charset=utf-8")
+			w.Write(html)
+		case "/account.js":
+			w.Header().Set("Content-Type", "text/javascript")
+			w.Write(js)
+		default:
+			http.NotFound(w, r)
+		}
+		return
+	}
+	if r.Method != "POST" || r.Header.Get("Origin") != "https://"+a.host || r.Header.Get("Content-Type") != "application/json" {
+		http.Error(w, "forbidden", 403)
+		return
+	}
+	var p input
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16000))
+	d.DisallowUnknownFields()
+	if d.Decode(&p) != nil || d.Decode(&struct{}{}) != io.EOF {
+		http.Error(w, "bad request", 400)
+		return
+	}
+	res := a.action(w, r, p)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(res.status)
+	json.NewEncoder(w).Encode(res.value)
+}
+func main() {
+	path := os.Getenv("ACCOUNT_DB")
+	if path == "" {
+		path = "accounts.db"
+	}
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8443"
+	}
+	host := "127.0.0.1:" + port
+	app := newApp(path, host)
+	srv := http.Server{Addr: host, Handler: app, ReadTimeout: 5 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second}
+	log.Println("https://" + host)
+	log.Fatal(srv.ListenAndServeTLS(os.Getenv("CERT"), os.Getenv("KEY")))
+}
