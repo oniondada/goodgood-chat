@@ -1,6 +1,6 @@
 # Security / 安全
 
-See [Phase 1 risks](docs/ACCOUNTS.md) for the separate HTTPS test application. The following applies to the original demo.
+See [Phase 2a risks](docs/ACCOUNTS.md) for the separate HTTPS test application. The following applies to the original demo.
 This experimental release has no production support. Keep it isolated. No login, membership checks, E2EE, rate limits or automatic data expiry. SQLite, D1 and the browser outbox may hold plaintext. Never use real conversations. Keep deployment bindings private.
 
 Use GitHub private vulnerability reporting if enabled. Otherwise request a private channel in an issue without technical details. Share affected version, impact and a minimal synthetic reproduction privately. Never attach credentials or real data.

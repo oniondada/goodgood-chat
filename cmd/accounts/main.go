@@ -47,7 +47,7 @@ type app struct {
 }
 type input struct {
 	Name, Password, Code, Body, Token string
-	Room, Before                      int64
+	Room, Before, After, Upto         int64
 }
 type result struct {
 	status int
@@ -78,6 +78,7 @@ func newApp(path, host string) *app {
  CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY,hash BLOB NOT NULL,code TEXT UNIQUE);
  CREATE TABLE IF NOT EXISTS links(id INTEGER PRIMARY KEY AUTOINCREMENT,src TEXT,dst TEXT,state TEXT);
  CREATE UNIQUE INDEX IF NOT EXISTS pair ON links(min(src,dst),max(src,dst));
+ CREATE TABLE IF NOT EXISTS reads(room INTEGER,reader TEXT,upto INTEGER NOT NULL,PRIMARY KEY(room,reader));
  CREATE TABLE IF NOT EXISTS texts(id INTEGER PRIMARY KEY,room INTEGER,sender TEXT,body TEXT,stamp INTEGER,token TEXT,UNIQUE(room,sender,token));
  CREATE INDEX IF NOT EXISTS history ON texts(room,id);
  `)
@@ -148,7 +149,7 @@ func (a *app) login(w http.ResponseWriter, path string, p input, old string) res
 	id := random(32)
 	a.sessions[id] = session{name, random(32), time.Now().Add(lifetime)}
 	setCookie(w, id, int(lifetime.Seconds()))
-	return ok
+	return result{200, []any{a.sessions[id].csrf, int(lifetime.Seconds())}}
 }
 
 // Serialize relationship checks and writes so a simultaneous block cannot race a send.
@@ -167,13 +168,13 @@ func (a *app) action(w http.ResponseWriter, r *http.Request, p input) result {
 	path := r.URL.Path
 	s, found := a.sessions[id]
 	if path == "/register" || path == "/login" {
-		if found {
-			return result{409, "請先登出"}
-		}
 		return a.login(w, path, p, id)
 	}
 	if !found {
 		return result{401, "請重新登入"}
+	}
+	if r.Header.Get("X-Session") != s.csrf {
+		return result{403, "登入已變更"}
 	}
 	me := s.user
 	if path == "/me" {
@@ -181,16 +182,16 @@ func (a *app) action(w http.ResponseWriter, r *http.Request, p input) result {
 		must(a.db.QueryRow("SELECT code FROM users WHERE name=?", me).Scan(&code))
 		return result{200, []string{me, s.csrf, code}}
 	}
-	if r.Header.Get("X-Session") != s.csrf {
-		return denied
-	}
 	switch path {
 	case "/logout":
 		delete(a.sessions, id)
 		setCookie(w, "", -1)
 		return ok
 	case "/contacts":
-		return result{200, a.list(`SELECT id,src,dst,state FROM links WHERE src=? OR (dst=? AND state!='blocked') ORDER BY id DESC`, me, me)}
+		return result{200, a.list(`SELECT l.id,src,dst,state,
+ (SELECT count(*) FROM texts t WHERE t.room=l.id AND t.sender<>? AND t.id>coalesce(r.upto,0) AND l.state='friends')
+ FROM links l LEFT JOIN reads r ON r.room=l.id AND r.reader=?
+ WHERE src=? OR (dst=? AND state!='blocked') ORDER BY l.id DESC`, me, me, me, me)}
 	case "/invite":
 		if a.limit("invite:"+me, 20) {
 			return result{429, "請稍後再試"}
@@ -238,10 +239,25 @@ func (a *app) action(w http.ResponseWriter, r *http.Request, p input) result {
 	}
 	switch path {
 	case "/sync":
+		if p.After < 0 || (p.After > 0 && p.Before != 0) {
+			return bad
+		}
+		if p.After > 0 {
+			return result{200, a.list("SELECT id,sender,body,stamp FROM texts WHERE room=? AND id>? ORDER BY id LIMIT 50", p.Room, p.After)}
+		}
 		if p.Before < 0 {
 			return bad
 		}
 		return result{200, a.list("SELECT id,sender,body,stamp FROM texts WHERE room=? AND (?=0 OR id<?) ORDER BY id DESC LIMIT 50", p.Room, p.Before, p.Before)}
+	case "/read":
+		if p.Upto <= 0 {
+			return bad
+		}
+		// A cursor must identify an actual message in this conversation.
+		a.exec(`INSERT INTO reads(room,reader,upto)
+ SELECT room,?,id FROM texts WHERE room=? AND id=?
+ ON CONFLICT(room,reader) DO UPDATE SET upto=max(upto,excluded.upto)`, me, p.Room, p.Upto)
+		return ok
 	case "/send":
 		body := strings.TrimSpace(p.Body)
 		if len(body) == 0 || len([]rune(body)) > 1000 || !codePattern.MatchString(p.Token) {
@@ -249,11 +265,12 @@ func (a *app) action(w http.ResponseWriter, r *http.Request, p input) result {
 		}
 		a.exec("INSERT OR IGNORE INTO texts(room,sender,body,stamp,token) VALUES(?,?,?,?,?)", p.Room, me, body, time.Now().Unix(), p.Token)
 		var original string
-		must(a.db.QueryRow("SELECT body FROM texts WHERE room=? AND sender=? AND token=?", p.Room, me, p.Token).Scan(&original))
+		var cursor int64
+		must(a.db.QueryRow("SELECT body,id FROM texts WHERE room=? AND sender=? AND token=?", p.Room, me, p.Token).Scan(&original, &cursor))
 		if original != body {
 			return result{409, "重送內容不一致"}
 		}
-		return ok
+		return result{200, cursor}
 	}
 	return bad
 }

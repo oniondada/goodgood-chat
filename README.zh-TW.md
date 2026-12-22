@@ -1,6 +1,6 @@
 # GoodGood Chat · 0.1.0-rc.1
 
-**第一階段** · [帳號與好友操作說明](docs/ACCOUNTS.md) · 執行 `./run-accounts.sh`。以下為獨立的免登入基準版。
+**第二階段 A** · [帳號與好友操作說明](docs/ACCOUNTS.md) · 執行 `./run-accounts.sh`。以下為獨立的免登入基準版。
 
 [Go 同步實驗與測試](docs/GO.md) · [產品規格與路線圖](docs/ROADMAP.md)
 
