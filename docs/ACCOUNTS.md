@@ -1,5 +1,7 @@
 # Phase 2a · 帳號與好友 / Accounts and friends
 
+[Phase 2b · 離線副本操作與威脅模型](OFFLINE.md)（以下原有記憶體限制適用於未建立副本的預設流程）。
+
 This branch adds a separate local HTTPS application. The root Go command, Python and Worker remain unauthenticated benchmarks. Never expose them or this prototype to public traffic.
 
 ## 本機試用

@@ -7,3 +7,18 @@
 - 重新登入後須再次解鎖，核對帳號與原好友關係、伺服器權限和本機版本，才可恢復待傳。已寫入但確認遺失時保留同一識別碼。拒絕合併已有新草稿或待傳的分頁。禁止跨帳號、跨會話自動投遞。
 - 明確登出清除該帳號副本，即使離線也先本機清除。失效時鎖定，已知失效清除副本。封鎖或失去好友權限時清除已辨識的對話副本，解除後新關係不得恢復舊待傳。完全離線無法即時得知遠端封鎖或撤銷，故短期離線授權仍可能讀到先前已交付的文字。
 - 遺失解鎖碼無法復原。寫入失敗、解密錯誤或版本衝突不得覆寫舊副本。可明確移除本機副本，或清除該來源網站資料。不能保證儲存媒體上的物理抹除。
+
+## 操作方式
+
+1. 依 [帳號版說明](ACCOUNTS.md) 啟動。離線功能需要瀏覽器信任的 HTTPS 憑證、Web Crypto、Web Locks、Service Worker 及可寫入的網站儲存空間。自簽開發憑證可能無法安裝 Service Worker，此時不顯示保存入口。請勿關閉瀏覽器整體安全檢查。
+2. 在好友對話點「建立離線副本」，另存一次性顯示的 96 字元解鎖碼。這是建立當下的快照。之後的線上輸入不會自動加入。若要更換，先確認待傳已處理，再點「清除副本」並重新建立。
+3. 關閉頁面後於相同來源重開，填帳號及離線解鎖碼，點「離線解鎖」。此模式不需登入密碼，不自動連線傳送。可讀取最近訊息、保存一份草稿或依序加入待傳。等待保存提示再鎖定。切至背景或最多五分鐘後自動鎖定。
+4. 重連後先鎖定並以原帳號登入，開啟同一好友對話，輸入解鎖碼並確認「解鎖並恢復待傳」。待傳採原始識別碼，重複恢復相同內容時資料庫不重複插入。副本保留至主動清除或過期，恢復後確認送達再清除。沒有跨裝置備份。若副本損毀請清除，不會重設解鎖碼。
+
+## 實作與驗收
+
+只用瀏覽器內建 Web Crypto AES-GCM，256 位元隨機金鑰，每次保存使用新的 96 位元隨機 IV，隨機帳號槽位、好友關係識別及期限一併驗證。解鎖碼包含槽位和金鑰，切勿交給其他人或寫入程式碼。使用 Web Locks 序列化寫入，保存前比較原始密文版本。有衝突時拒寫。只快取固定的靜態介面。若修改離線資源，需同步調整 shell.js 的快取版本。
+
+Cookie 沒有設定持久期限。瀏覽器可能在重啟時恢復 Cookie，但不會復原分頁記憶體內的必要驗證值。再次登入才能呼叫帳號 API。系統密碼管理器或剪貼簿可能另存資料，請使用專用隔離設定檔。
+
+Run `python3 test_offline.py` from the project root after installing the account test prerequisites. It launches a temporary Chromium profile, pins the disposable TLS certificate for browser testing and restarts the browser offline. Run sequentially with `python3 test_accounts.py` because both use port 8449. No new libraries or cloud services. Browser storage is best effort, not a secure hardware vault. Physical iOS/Android, eviction, power loss, device backup and forensic erasure remain unverified.

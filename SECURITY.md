@@ -1,5 +1,7 @@
 # Security / 安全
 
+See the [offline snapshot threat model](docs/OFFLINE.md) before enabling local retention. Test data only. No E2EE.
+
 See [Phase 2a risks](docs/ACCOUNTS.md) for the separate HTTPS test application. The following applies to the original demo.
 This experimental release has no production support. Keep it isolated. No login, membership checks, E2EE, rate limits or automatic data expiry. SQLite, D1 and the browser outbox may hold plaintext. Never use real conversations. Keep deployment bindings private.
 

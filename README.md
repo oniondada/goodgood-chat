@@ -1,5 +1,7 @@
 # GoodGood Chat · 0.1.0-rc.1
 
+[Phase 2b · Opt-in offline snapshots](docs/OFFLINE.md)
+
 **Phase 2a** · [Local HTTPS accounts and friends](docs/ACCOUNTS.md) — run `./run-accounts.sh`. The demo below remains separate and unauthenticated.
 
 [Go sync experiment](docs/GO.md) · [Roadmap](docs/ROADMAP.md)

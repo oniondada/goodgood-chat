@@ -28,5 +28,23 @@ article span{flex:1;overflow-wrap:anywhere}article{flex-wrap:wrap}#code{font:14p
 <h2>好友與邀請</h2><div id="contacts"></div></div>
 <div id="chat" hidden><nav><button id="back" class="alt">返回</button><b id="peer"></b></nav>
 <div id="log"></div><small id="queue"></small><form id="send"><input id="body" placeholder="輸入訊息" maxlength="1000" autocomplete="off" required><button>傳送</button></form></div>
-<footer>本機測試版 · 未提供端對端加密<br>請只使用虛構資料，草稿和待傳只保留在目前分頁，重新載入或登出會清除。</footer>
-<script src="/account.js"></script></html>
+<section id="vault" hidden>
+<small>自選離線副本 · 本機限時 24 小時 · 一個對話</small>
+<input id="secret" type="password" autocomplete="off" placeholder="專用離線解鎖碼">
+<button id="unlock">離線解鎖</button>
+<button id="saveCopy" hidden>建立離線副本</button>
+<button id="restore" hidden>解鎖並恢復待傳</button>
+<button id="erase" class="alt" hidden>清除副本</button>
+<div id="issued" hidden>另行保管，只顯示一次。<input id="issuedKey" readonly autocomplete="off"><button id="dismiss">已另存解鎖碼</button></div>
+</section>
+<section id="reader" hidden>
+<b id="offlineTitle"></b><div id="history"></div>
+<small id="pendingCount"></small>
+<input id="edit" maxlength="1000" autocomplete="off" placeholder="離線草稿">
+<button id="saveDraft">保存草稿</button>
+<button id="enqueue">加入待傳</button>
+<button id="seal" class="alt">鎖定</button>
+<button id="wipe" class="alt">刪除離線副本</button>
+</section>
+<footer>本機測試版 · 未提供端對端加密<br>請只使用虛構資料，未保存內容會在關閉時遺失。登出會清除本機副本。</footer>
+<script src="/offline.js"></script><script src="/account.js"></script></html>

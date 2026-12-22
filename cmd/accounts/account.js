@@ -8,6 +8,7 @@ function lock(message=''){
  clearTimeout(expiry)
  active?.controller.abort()
  active=null
+ vault.reset()
  document.body.classList.remove('checking')
  for(const id of ['contacts','log','queue','title','peer'])$(id).replaceChildren()
  for(const el of document.querySelectorAll('input'))el.value=''
@@ -19,10 +20,14 @@ function lock(message=''){
 channel.onmessage=()=>lock('其他分頁已變更登入，請重新登入')
 onpagehide=()=>lock()
 onpageshow=e=>{if(e.persisted)lock()}
+function expire(){
+ vault.erase(active)
+ lock('登入已失效，請重新登入')
+}
 function check(s){
  if(!live(s))throw Error('已取消')
  if(Date.now()>=s.until){
- lock('登入已逾期')
+ expire()
  throw Error('已逾期')
  }
 }
@@ -39,7 +44,7 @@ async function api(s,path,data={}){
  let value
  try{value=JSON.parse(raw)}catch{value='請求失敗'}
  if(!response.ok){
- if(s&&(response.status===401||value==='登入已變更'))lock('登入已失效，請重新登入')
+ if(s&&(response.status===401||value==='登入已變更'))expire()
  if(s&&response.status===403&&data.room)drop(s,data.room)
  throw Object.assign(Error(value),{status:response.status})
  }
@@ -53,6 +58,7 @@ $('login').onsubmit=async e=>{
  const path=e.submitter?.value||'login'
  const data={name:$('name').value,password:$('password').value}
  $('password').value=''
+ vault.reset()
  const version=++epoch
  const started=Date.now()
  try{
@@ -62,10 +68,12 @@ $('login').onsubmit=async e=>{
  channel.postMessage('login')
  const [key,seconds]=result
  const s=active={key,until:started+seconds*1000,controller:new AbortController(),rooms:new Map(),view:null}
- expiry=setTimeout(()=>{if(live(s))lock('登入已逾期')},s.until-Date.now())
- const [name,,code]=await api(s,'me')
+ expiry=setTimeout(()=>{if(live(s))expire()},s.until-Date.now())
+ const [name,,code,slot]=await api(s,'me')
  check(s)
+ s.slot=slot
  s.me=name
+ vault.reset()
  $('name').value=''
  $('title').textContent='你好，'+name
  $('code').value=code
@@ -76,6 +84,7 @@ $('login').onsubmit=async e=>{
  }catch(error){if(version===epoch)lock(error.status?error.message:'登入失敗，請重試')}
 }
 $('logout').onclick=async()=>{
+ vault.erase(active)
  const key=active?.key
  lock('已鎖定，正在撤銷登入')
  channel.postMessage('logout')
@@ -106,6 +115,7 @@ function button(parent,label,fn){
 }
 function home(s){
  s.view=null
+ vault.reset()
  $('body').disabled=true
  $('body').value=''
  $('peer').textContent=$('queue').textContent=''
@@ -115,11 +125,14 @@ function home(s){
 }
 function drop(s,id){
  if(!live(s))return
+ const binding=s.rooms.get(id)?.binding
+ if(binding)vault.erase(s,binding)
  s.rooms.delete(id)
  if(s.view?.id===id){home(s);note('已停止此對話，請確認好友狀態')}
 }
 const valid=(s,v)=>live(s)&&s.rooms.get(v.id)===v
 function render(s,list){
+ vault.reconcile(s,list)
  for(const id of s.rooms.keys()){
  if(!list.some(row=>row[0]===id&&row[3]==='friends'))drop(s,id)
  }
@@ -128,7 +141,7 @@ function render(s,list){
  const root=$('contacts')
  root.replaceChildren()
  if(!list.length)root.textContent='把好友碼交給朋友，就能收到邀請。'
- for(const [id,src,dst,state,count] of list){
+ for(const [id,src,dst,state,count,binding] of list){
  const peer=src===s.me?dst:src
  const item=document.createElement('article')
  const title=document.createElement('span')
@@ -144,7 +157,9 @@ function render(s,list){
  if(!live(s))return
  const v=s.rooms.get(id)||{id,rows:[],draft:'',queue:[],read:0,older:false}
  s.rooms.set(id,v)
+ v.binding=binding
  s.view=v
+ vault.reset()
  $('home').hidden=true
  $('chat').hidden=false
  $('peer').textContent=peer
@@ -288,3 +303,4 @@ document.onvisibilitychange=()=>{
 ononline=()=>poll(active)
 setInterval(()=>poll(active),1500)
 lock()
+vault.init()

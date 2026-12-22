@@ -19,6 +19,12 @@ import (
 	"time"
 )
 
+//go:embed offline.js
+var offlineJS []byte
+
+//go:embed shell.js
+var shell []byte
+
 //go:embed account.html
 var html []byte
 
@@ -76,6 +82,8 @@ func newApp(path, host string) *app {
 	db.SetMaxOpenConns(1)
 	_, err = db.Exec(`
  CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY,hash BLOB NOT NULL,code TEXT UNIQUE);
+ CREATE TABLE IF NOT EXISTS slots(owner TEXT PRIMARY KEY,slot TEXT UNIQUE);
+ CREATE TABLE IF NOT EXISTS bindings(room INTEGER PRIMARY KEY,binding TEXT UNIQUE);
  CREATE TABLE IF NOT EXISTS links(id INTEGER PRIMARY KEY AUTOINCREMENT,src TEXT,dst TEXT,state TEXT);
  CREATE UNIQUE INDEX IF NOT EXISTS pair ON links(min(src,dst),max(src,dst));
  CREATE TABLE IF NOT EXISTS reads(room INTEGER,reader TEXT,upto INTEGER NOT NULL,PRIMARY KEY(room,reader));
@@ -119,7 +127,7 @@ func (a *app) list(q string, args ...any) [][]any {
 	return out
 }
 func setCookie(w http.ResponseWriter, id string, age int) {
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: id, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode, MaxAge: age})
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: id, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode, MaxAge: min(age, 0)})
 }
 func (a *app) login(w http.ResponseWriter, path string, p input, old string) result {
 	name := strings.ToLower(p.Name)
@@ -180,7 +188,10 @@ func (a *app) action(w http.ResponseWriter, r *http.Request, p input) result {
 	if path == "/me" {
 		var code string
 		must(a.db.QueryRow("SELECT code FROM users WHERE name=?", me).Scan(&code))
-		return result{200, []string{me, s.csrf, code}}
+		a.exec("INSERT OR IGNORE INTO slots VALUES(?,?)", me, random(16))
+		var slot string
+		must(a.db.QueryRow("SELECT slot FROM slots WHERE owner=?", me).Scan(&slot))
+		return result{200, []string{me, s.csrf, code, slot}}
 	}
 	switch path {
 	case "/logout":
@@ -188,8 +199,9 @@ func (a *app) action(w http.ResponseWriter, r *http.Request, p input) result {
 		setCookie(w, "", -1)
 		return ok
 	case "/contacts":
+		a.exec("INSERT OR IGNORE INTO bindings SELECT id,lower(hex(randomblob(16))) FROM links WHERE state='friends' AND (src=? OR dst=?)", me, me)
 		return result{200, a.list(`SELECT l.id,src,dst,state,
- (SELECT count(*) FROM texts t WHERE t.room=l.id AND t.sender<>? AND t.id>coalesce(r.upto,0) AND l.state='friends')
+ (SELECT count(*) FROM texts t WHERE t.room=l.id AND t.sender<>? AND t.id>coalesce(r.upto,0) AND l.state='friends'),coalesce((SELECT binding FROM bindings WHERE room=l.id),'')
  FROM links l LEFT JOIN reads r ON r.room=l.id AND r.reader=?
  WHERE src=? OR (dst=? AND state!='blocked') ORDER BY l.id DESC`, me, me, me, me)}
 	case "/invite":
@@ -238,6 +250,11 @@ func (a *app) action(w http.ResponseWriter, r *http.Request, p input) result {
 		return denied
 	}
 	switch path {
+	case "/binding":
+		a.exec("INSERT OR IGNORE INTO bindings VALUES(?,?)", p.Room, random(16))
+		var binding string
+		must(a.db.QueryRow("SELECT binding FROM bindings WHERE room=?", p.Room).Scan(&binding))
+		return result{200, binding}
 	case "/sync":
 		if p.After < 0 || (p.After > 0 && p.Before != 0) {
 			return bad
@@ -293,6 +310,12 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case "/":
 			w.Header().Set("Content-Type", "text/html;charset=utf-8")
 			w.Write(html)
+		case "/offline.js":
+			w.Header().Set("Content-Type", "text/javascript")
+			w.Write(offlineJS)
+		case "/shell.js":
+			w.Header().Set("Content-Type", "text/javascript")
+			w.Write(shell)
 		case "/account.js":
 			w.Header().Set("Content-Type", "text/javascript")
 			w.Write(js)
