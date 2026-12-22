@@ -48,7 +48,18 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError
             with lock, db:
                 latest = db.execute('SELECT max(id) FROM messages').fetchone()[0]
-                if self.path == '/sync':
+                if self.path == '/history':
+                    before = p.get('before', latest + 1)
+                    if type(before) != int or not 0 < before < 2**63:
+                        raise ValueError
+                    rows = db.execute('SELECT * FROM messages WHERE id<? ORDER BY id DESC LIMIT 51', (before,)).fetchall()
+                    page = rows[:50][::-1]
+                    older = len(rows) > 50
+                    unseen = 0
+                    if older:
+                        unseen = db.execute('SELECT count(*) FROM messages WHERE sender!=? AND id<? AND id>(SELECT upto FROM seen WHERE person=?)', (who, page[0][0], who)).fetchone()[0]
+                    result = [page, older, unseen]
+                elif self.path == '/sync':
                     cursor = p['cursor']
                     if type(cursor)!=int or cursor<0:
                         raise ValueError

@@ -25,6 +25,7 @@ form{background:white;padding:6px;border:1px solid #e5e3ef;border-radius:28px}
 input{min-width:0;flex:1;padding:9px;cursor:text}#send{border-radius:50%;width:44px;height:44px;justify-content:center;font-size:25px}
 footer{margin-top:auto;text-align:center;padding-top:12px}
 [hidden]{display:none!important}
+#older{margin:6px auto;color:#5143bd;min-height:44px;font-size:14px}
 </style>
 <main>
 <header><span>∿　GoodGood Chat</span><select aria-label="測試身分" id="user"><option value="0">測試・小安</option><option value="1">測試・阿澄</option></select></header>
@@ -43,6 +44,27 @@ document.querySelectorAll('b').forEach(b=>b.textContent=peer)
 document.querySelectorAll('i').forEach(i=>{i.textContent=peer[1];if(who)i.className='a'})
 const log=$('#log'), input=$('input'), key='pending'+who
 let messages=[], queue=JSON.parse(localStorage.getItem(key)||'[]'), seen=0, reading=false, sending=false, connected=false
+let older=false, earlierUnread=0, loading=false
+async function historyPage(){
+ if(loading)return
+ loading=true
+ const button=$('#older')
+ if(button)button.textContent='載入中…'
+ try{
+ const [page,more,count]=await post('history',{before:messages[0]?.[0]})
+ const offset=log.scrollHeight-log.scrollTop
+ messages.unshift(...page)
+ older=more
+ earlierUnread=count
+ draw(true)
+ if(button)log.scrollTop=log.scrollHeight-offset
+ else log.scrollTop=log.scrollHeight
+ mark()
+ }catch(error){
+ if(button)button.textContent='載入失敗，點此重試'
+ else throw error
+ }finally{loading=false}
+}
 const last=()=>messages.at(-1)?.[0]||0
 const clock=t=>new Date(t*1000).toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Asia/Taipei'})
 const delay=()=>new Promise(r=>setTimeout(r,1500))
@@ -57,18 +79,25 @@ async function post(path,data){
  connected=true;status()
  return result
 }
-function draw(){
+function draw(prepending=false){
  const rows=messages.concat(queue.filter(q=>!messages.some(m=>m[4]===q.token)).map(q=>[0,who,q.body,q.t]))
  const m=rows.at(-1)
  if(m){
  $('#preview').textContent=(m[1]===who?'我：':'')+m[2]
  $('#stamp').textContent=m[0]?clock(m[3]):'待傳'
  }
- const count=messages.filter(m=>m[0]>seen&&m[1]!==who).length
+ const count=(messages.length&&seen<messages[0][0]?earlierUnread:0)+messages.filter(m=>m[0]>seen&&m[1]!==who).length
  $('strong').hidden=!count;$('strong').textContent=count
  if(log.hidden)return
  const bottom=log.scrollHeight-log.clientHeight-log.scrollTop<50
  log.replaceChildren()
+ if(older){
+ const more=document.createElement('button')
+ more.id='older'
+ more.textContent='載入更早訊息'
+ more.onclick=historyPage
+ log.append(more)
+ }
  let date=''
  for(const [id,s,body,t] of rows){
  const day=new Date(t*1000).toLocaleDateString('zh-TW',{timeZone:'Asia/Taipei'})
@@ -80,6 +109,7 @@ function draw(){
  a.lastChild.innerText=(s===who?(id?'已送出':'待傳送')+'\n':'')+clock(t)
  log.append(a)
  }
+ if(prepending)return
  if(bottom)log.scrollTop=log.scrollHeight
  mark()
 }
@@ -106,7 +136,7 @@ async function flush(){
  while(queue.length){
  try{
  const m=await post('send',queue[0])
- if(m[0]===last()+1)messages.push(m)
+ if(last()&&m[0]===last()+1)messages.push(m)
  queue.shift();localStorage.setItem(key,JSON.stringify(queue));draw();status()
  }catch{connected=false;status();await delay()}
  }
@@ -124,6 +154,7 @@ $('form').onsubmit=e=>{
 async function sync(){
  for(;;){if(document.hidden){await delay();continue}
  try{
+ if(!last()){await historyPage();continue}
  const batch=await post('sync',{cursor:last()})
  for(const m of batch)if(m[0]>last())messages.push(m)
  if(batch.length||log.hidden)draw();if(batch.length<100&&window.shortPoll)await delay()

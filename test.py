@@ -49,5 +49,22 @@ with tempfile.TemporaryDirectory() as d, sync_playwright() as pw:
         expect(b.locator("#preview")).to_contain_text("重連測試")
         expect(b.locator('strong')).to_be_hidden()
         print('PASS stopped server, queued send, reconnect, second restart, reload, 6 messages, read cursor')
+        for i in range(105):
+            response=a.request.post(url+'send',data={'who':0,'body':f'歷史{i}','token':f'{i:032x}'})
+            assert response.ok
+        b.reload()
+        expect(b.locator('strong')).to_have_text('105')
+        b.click('#row')
+        expect(b.locator('p')).to_have_count(50)
+        expect(b.locator('p').first).to_have_text('歷史55')
+        b.click('#older')
+        expect(b.locator('p')).to_have_count(100)
+        expect(b.locator('p').first).to_have_text('歷史5')
+        assert b.locator('p').nth(50).bounding_box()['y'] < 740
+        b.click('#older')
+        expect(b.locator('p')).to_have_count(111)
+        expect(b.locator('#older')).to_have_count(0)
+        assert len(set(b.locator('p').all_text_contents()))==111
+        print('PASS 111 messages, 105 unread, 50 + 50 + 11')
     finally:
         p.terminate();p.wait()

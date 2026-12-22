@@ -16,3 +16,9 @@ for(let who of [0,1]){
  assert.equal((await post('read',1-who,{upto:cursor+1}))[1],cursor+1)
 }
 console.log('PASS Worker SQLite adapter')
+for(let i=0;i<105;i++)await post('send',0,{body:'history'+i,token:'a'+String(i).padStart(31,'0')})
+const [[page,more,count]]=await post('history',1,{})
+assert.deepEqual([page.length,more,count],[50,true,55])
+const [[previous]]=await post('history',1,{before:page[0][0]})
+assert.equal(previous.at(-1)[0]+1,page[0][0])
+console.log('PASS history boundaries')
