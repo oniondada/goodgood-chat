@@ -1,6 +1,6 @@
 # GoodGood Chat · 0.1.0-rc.1
 
-Desktop recovery experiments use current-user DPAPI, macOS Keychain and Linux Secret Service. Online sign-in is required after restart. See [limitations and tests](docs/RECOVERY.md).
+Desktop recovery experiments use current-user DPAPI, macOS Keychain and Linux Secret Service. Windows also has an opt-in [offline reader](docs/COLD.md). Online access requires a separate login. See [limitations and tests](docs/RECOVERY.md).
 
 Required releases include Android, iOS, installable native Windows, macOS and Linux clients, and web access in Chrome, Edge, Safari and Firefox. See [acceptance gates](docs/PLATFORMS.md) and [experimental device recovery](docs/RECOVERY.md). All release gates remain open.
 

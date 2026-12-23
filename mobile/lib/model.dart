@@ -1,4 +1,7 @@
 import 'dart:convert';
+import 'dart:math';
+
+import 'package:crypto/crypto.dart';
 
 import 'recovery.dart';
 
@@ -36,6 +39,7 @@ class Conversation {
   final Contact contact;
   final messages = <Message>[];
   final queue = <Map<String, Object>>[];
+  bool paused = false;
   String draft = "";
   int seen = 0, failed = 0;
   DateTime retry = DateTime(2000);
@@ -45,7 +49,119 @@ class Conversation {
 
 class ChatModel extends ChangeNotifier {
   final ChatApi Function() factory;
-  ChatModel(this.factory, {this.storage});
+  ChatModel(
+    this.factory, {
+    this.storage,
+    this.allowCold = false,
+    this.clock = DateTime.now,
+  });
+  final bool allowCold;
+  final DateTime Function() clock;
+  int _issued = 0, _until = 0, _sessionEnd = 0, _generation = 0;
+  String _digest = '', grantCode = '';
+  List<String>? preview;
+  Timer? _lockTimer;
+  int get _now => clock().millisecondsSinceEpoch;
+  static String _hash(String value) =>
+      sha256.convert(utf8.encode(value)).toString();
+  bool get canGrant =>
+      allowCold &&
+      _loaded &&
+      visible &&
+      !checking &&
+      !offline &&
+      !busy &&
+      signedIn &&
+      storageWarning.isEmpty &&
+      rooms.values.any((v) => v.messages.isNotEmpty);
+
+  Future<void> grant() async {
+    final a = _api;
+    if (!canGrant || a == null || _refreshing) return;
+    await refresh();
+    if (!live(a) || !canGrant) return;
+    final generation = ++_generation;
+    final token = _slot + ChatApi.token();
+    final now = _now;
+    if (_sessionEnd <= now) return;
+    _issued = now;
+    _until = min(_sessionEnd, now + 600000);
+    _digest = _hash(token);
+    await save();
+    if (!live(a) || generation != _generation || !canGrant || _now >= _until) {
+      return;
+    }
+    grantCode = token;
+    _lockTimer?.cancel();
+    _lockTimer = Timer(const Duration(seconds: 60), () {
+      grantCode = '';
+      update();
+    });
+    update();
+  }
+
+  void lockLocal() {
+    _generation++;
+    _lockTimer?.cancel();
+    preview = null;
+    grantCode = '';
+    update();
+  }
+
+  Future<void> unlock(String name, String token) async {
+    if (!allowCold ||
+        storage == null ||
+        _disposed ||
+        !visible ||
+        busy ||
+        _api != null ||
+        preview != null) {
+      return;
+    }
+    final generation = ++_generation;
+    notice = '';
+    try {
+      if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(token)) {
+        throw const FormatException();
+      }
+      final raw = await storage!.serial(
+        () => storage!.read(token.substring(0, 32)),
+      );
+      if (generation != _generation || _disposed || !visible || _api != null) {
+        return;
+      }
+      final data = jsonDecode(raw!) as List;
+      final now = _now;
+      final issued = data[3] as int, end = data[4] as int;
+      if (data[0] != 1 ||
+          data[1] != name ||
+          name.isEmpty ||
+          data[5] != _hash(token) ||
+          issued > now ||
+          end <= now ||
+          end - issued > 600000) {
+        throw const FormatException();
+      }
+      final lines = <String>[];
+      for (final row in data[2]) {
+        for (final msg in (row[5] as List).reversed) {
+          if (msg[1] != name && msg[1] != row[1]) throw const FormatException();
+          lines.add('${row[1]} · ${msg[1]}　${msg[2]}');
+        }
+      }
+      if (lines.isEmpty) throw const FormatException();
+      preview = lines;
+      _lockTimer = Timer(
+        Duration(milliseconds: min(90000, end - now)),
+        lockLocal,
+      );
+    } catch (_) {
+      if (generation != _generation || _disposed) return;
+      notice = '無法解鎖或已過期';
+    }
+    update();
+  }
+
   final Recovery? storage;
   String _slot = '', storageWarning = '';
   bool _loaded = false;
@@ -82,6 +198,9 @@ class ChatModel extends ChangeNotifier {
             ],
           ],
       ],
+      _issued,
+      _until,
+      _digest,
     ]);
     return _saved = store.serial(() async {
       try {
@@ -138,6 +257,7 @@ class ChatModel extends ChangeNotifier {
             if (msg[1] != me && msg[1] != c.peer) throw const FormatException();
             v.messages.add(Message(msg));
           }
+          v.paused = allowCold && v.queue.isNotEmpty;
           recovered[c.id] = v;
         }
       }
@@ -183,6 +303,11 @@ class ChatModel extends ChangeNotifier {
   }
 
   void reset() {
+    _generation++;
+    _lockTimer?.cancel();
+    preview = null;
+    grantCode = _digest = '';
+    _issued = _until = _sessionEnd = 0;
     _slot = storageWarning = '';
     _loaded = false;
     _timer?.cancel();
@@ -201,7 +326,9 @@ class ChatModel extends ChangeNotifier {
     String password, {
     bool register = false,
   }) async {
-    if (busy || signedIn || _disposed) return;
+    if (busy || signedIn || _disposed || preview != null) return;
+    _generation++;
+    final started = _now;
     final a = _api = factory();
     busy = true;
     notice = '';
@@ -218,6 +345,7 @@ class ChatModel extends ChangeNotifier {
       }
       final profile = await a.call('me');
       if (!live(a)) return;
+      _sessionEnd = started + (res[1] as int) * 1000;
       _slot = profile[3];
       checking = true;
       me = profile[0];
@@ -264,6 +392,7 @@ class ChatModel extends ChangeNotifier {
   void foreground(bool value) {
     visible = value;
     if (!value) {
+      lockLocal();
       checking = signedIn;
       update();
     } else {
@@ -289,6 +418,20 @@ class ChatModel extends ChangeNotifier {
   void back() {
     current = null;
     notice = '';
+    update();
+    refresh();
+  }
+
+  void confirmPending(Conversation v) {
+    if (!signedIn ||
+        !visible ||
+        checking ||
+        offline ||
+        v != current ||
+        !v.paused) {
+      return;
+    }
+    v.paused = false;
     update();
     refresh();
   }
@@ -373,6 +516,7 @@ class ChatModel extends ChangeNotifier {
       if (!rooms.containsValue(current)) current = null;
       offline = checking = false;
       for (final v in rooms.values.toList()) {
+        if (v.paused) continue;
         while (v.queue.isNotEmpty && DateTime.now().isAfter(v.retry)) {
           if (!live(a) || !visible) return;
           try {

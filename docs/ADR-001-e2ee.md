@@ -32,3 +32,11 @@ python3 tool/matrix_envelope_check.py "$samples"
 ```
 
 This checks selected fields and rejects a plaintext example, missing ciphertext, a body field and a synthetic preview leak. It cannot establish ciphertext authenticity, absence of other leaks, compatibility of the Go service, revocation or SDK interoperability. No SDK code or homeserver ran in this test.
+
+### Live isolated interoperability lab
+
+[Reproduction](../research/matrix/README.md). A temporary unmodified Synapse 1.167.1 loopback server and matrix-js-sdk 45.4.0 with Rust crypto WASM 19.3.1 passed the synthetic two-account, three-client lab. Alice sent to both Bob devices, Bob replied, then Bob's second device logged out. Its token returned HTTP 401 and its device disappeared. After **explicit** sender session rotation, the remaining device decrypted a new event. The removed client retained the earlier room key but had no new key and failed to decrypt the new event. The harness kept the removed client running for this check. A prior stopped-client test was inconclusive and excluded.
+
+Each of the three fetched encrypted events matched the corresponding SQLite event ciphertext. No synthetic body marker was found in event JSON, database or WAL. This narrow observation cannot establish that all server components, metadata, logs, backups or active attacks are safe. No automated rotation, malicious server, identity verification, recovery or production app interoperability was tested. The earlier format-only test remains a separate negative control.
+
+Decision: retain Matrix as an isolated candidate. SDK and WASM report Apache-2.0. Synapse is an independent AGPL-3.0/commercial service used unmodified in the lab only. No service code, SDK, licenses for redistribution, server config or test database enters the MIT app. Before adoption require full dependency and service license review, verified device enrollment, revocation policy, independent review and comparative resource measurements. GoodGood Chat still sends plaintext to Go over TLS.

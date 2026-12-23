@@ -27,3 +27,5 @@ Web gates cover responsive layouts at 320/768/1440 px, keyboard, HTTPS, CSP, Ori
 ## Desktop development evidence · 9e41ecf
 
 [CI](https://github.com/oniondada/goodgood-chat/actions/runs/51204887410) built Windows and Linux Debug clients and ran the respective cross-process DPAPI and isolated libsecret probes. Local Linux also exercised Flutter state restoration over a test channel using an isolated GNOME keyring. The test server simulated lost acknowledgements. The separate Go HTTPS test exercised live message exchange. All release gates remain pending, including signed macOS Keychain behavior and installer lifecycle. Windows DPAPI and Linux Secret Service do not protect against malicious code already running as the same OS user.
+
+[Windows cold start](COLD.md) and [development package checks](PACKAGING.md) are experimental. A successful archive round trip leaves the installer, signing, launch, update and uninstall gates open.

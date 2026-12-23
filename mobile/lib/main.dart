@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'recovery.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -6,7 +8,11 @@ import 'package:flutter/services.dart';
 import 'api.dart';
 import 'model.dart';
 
-void main() => runApp(GoodGood(ChatModel(ChatApi.new, storage: Recovery())));
+void main() => runApp(
+  GoodGood(
+    ChatModel(ChatApi.new, storage: Recovery(), allowCold: Platform.isWindows),
+  ),
+);
 
 class GoodGood extends StatefulWidget {
   final ChatModel model;
@@ -52,6 +58,21 @@ class _AppState extends State<GoodGood> with WidgetsBindingObserver {
         final v = m.current;
         if (!m.visible) {
           return const Scaffold(body: Center(child: Text('GoodGood Chat')));
+        }
+        final lines = m.preview;
+        if (lines != null) {
+          return Scaffold(
+            appBar: AppBar(
+              title: const Text('離線唯讀'),
+              actions: [
+                TextButton(onPressed: m.lockLocal, child: const Text('鎖定')),
+              ],
+            ),
+            body: ListView.builder(
+              itemCount: lines.length,
+              itemBuilder: (_, i) => ListTile(title: Text(lines[i])),
+            ),
+          );
         }
         return PopScope(
           canPop: v == null,
@@ -108,9 +129,12 @@ class Login extends StatefulWidget {
 }
 
 class _Login extends State<Login> {
-  final name = TextEditingController(), pass = TextEditingController();
+  final local = TextEditingController(),
+      name = TextEditingController(),
+      pass = TextEditingController();
   @override
   void dispose() {
+    local.dispose();
     name.dispose();
     pass.dispose();
     super.dispose();
@@ -163,6 +187,25 @@ class _Login extends State<Login> {
         onPressed: widget.m.busy ? null : () => submit(true),
         child: const Text('註冊'),
       ),
+      if (widget.m.allowCold) ...[
+        TextField(
+          controller: local,
+          key: const Key('localCode'),
+          obscureText: true,
+          enableSuggestions: false,
+          autocorrect: false,
+          decoration: const InputDecoration(labelText: '專用離線碼（非密碼）'),
+        ),
+        TextButton(
+          onPressed: () {
+            final token = local.text;
+            local.clear();
+            pass.clear();
+            widget.m.unlock(name.text.trim(), token);
+          },
+          child: const Text('離線唯讀解鎖'),
+        ),
+      ],
       const Text('僅供本機合成資料測試 · 尚未提供端對端加密'),
     ],
   );
@@ -194,6 +237,15 @@ class _Friends extends State<Friends> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (m.canGrant)
+                TextButton(
+                  onPressed: m.grant,
+                  child: const Text('產生離線唯讀碼（最長 10 分鐘）'),
+                ),
+              if (m.grantCode.isNotEmpty) ...[
+                const Text('代碼顯示 60 秒，請另行保管。登出會清除。'),
+                SelectableText(m.grantCode),
+              ],
               Text(
                 '好友 · ${m.me}',
                 style: Theme.of(context).textTheme.headlineSmall,
@@ -310,7 +362,7 @@ class _Room extends State<Room> {
     WidgetsBinding.instance.addPostFrameCallback((_) => visible());
     return Column(
       children: [
-        const Text('最近 50 則 · 離開程式將失去待傳內容'),
+        const Text('最近 50 則 · 僅供合成資料測試'),
         Expanded(
           child: ListView.builder(
             reverse: true,
@@ -347,6 +399,11 @@ class _Room extends State<Room> {
             },
           ),
         ),
+        if (v.paused)
+          TextButton(
+            onPressed: m.offline ? null : () => m.confirmPending(v),
+            child: Text('確認補傳給 ${v.contact.peer}（${v.queue.length} 則）'),
+          ),
         if (v.queue.isNotEmpty) Text('待傳 ${v.queue.length} · 尚未確認'),
         if (v.failed > 0) Text('${v.failed} 則傳送失敗，請重新輸入'),
         Padding(
