@@ -40,3 +40,5 @@ This checks selected fields and rejects a plaintext example, missing ciphertext,
 Each of the three fetched encrypted events matched the corresponding SQLite event ciphertext. No synthetic body marker was found in event JSON, database or WAL. This narrow observation cannot establish that all server components, metadata, logs, backups or active attacks are safe. No automated rotation, malicious server, identity verification, recovery or production app interoperability was tested. The earlier format-only test remains a separate negative control.
 
 Decision: retain Matrix as an isolated candidate. SDK and WASM report Apache-2.0. Synapse is an independent AGPL-3.0/commercial service used unmodified in the lab only. No service code, SDK, licenses for redistribution, server config or test database enters the MIT app. Before adoption require full dependency and service license review, verified device enrollment, revocation policy, independent review and comparative resource measurements. GoodGood Chat still sends plaintext to Go over TLS.
+
+See [ADR 003](ADR-003-transport.md) for the measured Go control and Matrix integration experiment.
