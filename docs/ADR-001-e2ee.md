@@ -15,3 +15,20 @@
 Keep the MIT client free of libsignal dependencies. Evaluate the complete Matrix Rust SDK with a disposable Matrix homeserver separately. Check the [upstream license](https://github.com/matrix-org/matrix-rust-sdk/blob/main/LICENSE), exact revision, transitive licenses and notices before linking. No SDK is linked here.
 
 Verify two devices for A and one for B. Capture server storage and push payloads for a unique synthetic marker, check that neither exposes message text, revoke A2, rotate sessions and verify A2 cannot decrypt subsequent messages. Exercise new-device verification, lost keys, replay, out-of-order delivery and recovery. Record metadata, cold-start, memory and binary cost. Require independent review and a Go interoperability decision before adoption. No E2EE claim.
+
+### Isolated evidence · desktop phase
+
+Review target [Matrix Rust SDK 0b5a3e1](https://github.com/matrix-org/matrix-rust-sdk/tree/0b5a3e131fd3ea1ab707f39b9e39266ac6842e96) has an Apache-2.0 root license. The upstream [crypto](https://github.com/matrix-org/matrix-rust-sdk/actions/runs/50784862493/job/156720389204), [SQLite crypto store](https://github.com/matrix-org/matrix-rust-sdk/actions/runs/50784862493/job/156720389373) and [Complement Crypto](https://github.com/matrix-org/matrix-rust-sdk/actions/runs/50784862968/job/156720285483) checks reported success. These results belong to upstream. Keep any future dependency under its own license, preserve notices, audit the resolved dependency graph and review the integration before shipping.
+
+Offline test from mobile/ with Python 3, PyYAML and GitHub CLI, using public examples under the [Matrix spec license](https://github.com/matrix-org/matrix-spec/blob/a54c00c461d4d116d1e09355b7d37e7fef2d03c2/LICENSE). No fixtures are redistributed.
+
+```sh
+set -eu
+samples=$(mktemp -d)
+for x in 'm.room.encrypted$megolm' 'm.room.message$m.text'; do
+  gh api "repos/matrix-org/matrix-spec/contents/data/event-schemas/examples/$x.yaml?ref=a54c00c461d4d116d1e09355b7d37e7fef2d03c2" --jq .content | base64 -d > "$samples/$x.yaml"
+done
+python3 tool/matrix_envelope_check.py "$samples"
+```
+
+This checks selected fields and rejects a plaintext example, missing ciphertext, a body field and a synthetic preview leak. It cannot establish ciphertext authenticity, absence of other leaks, compatibility of the Go service, revocation or SDK interoperability. No SDK code or homeserver ran in this test.

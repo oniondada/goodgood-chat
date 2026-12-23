@@ -35,6 +35,6 @@ flutter run --dart-define=CHAT_CA="$(openssl x509 -in "$CERT" -outform DER | ope
 Project code is MIT. Generated Flutter template and Material notices are included separately. No mobile release signing or store distribution is configured.
 
 ## Recovery and desktop development
-See [device recovery](../docs/RECOVERY.md) and [platform requirements](../docs/PLATFORMS.md). Run flutter build linux --debug, flutter build windows --debug or flutter build macos --debug on the corresponding host after dependency setup. These development runners share the Go loopback API and use memory only on desktop. No installer, production identity, update channel or notification integration yet.
+See [device recovery](../docs/RECOVERY.md) and [platform requirements](../docs/PLATFORMS.md). Run flutter build linux --debug, flutter build windows --debug or flutter build macos --debug on the corresponding host after dependency setup. These development runners share the Go loopback API and attempt protected desktop recovery after online login. No installer, production identity, update channel or notification integration yet.
 
-桌面版開發入口沿用 Flutter 及本機 Go API。使用各自的作業系統編譯，尚未提供安裝包或安全持久化。手機端僅供合成資料試驗。
+桌面版開發入口沿用 Flutter 及本機 Go API。使用各自的作業系統編譯，可測試系統保護的本機恢復。安全儲存無法讀取時僅使用記憶體。尚未提供安裝包，僅供合成資料試驗。Linux 編譯需 libsecret-1-dev。

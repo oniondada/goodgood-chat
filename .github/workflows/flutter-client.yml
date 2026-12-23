@@ -58,6 +58,7 @@ jobs:
         run: |
           g++ -std=c++14 -Wall -Werror -Ilinux/runner tool/recovery_probe.cpp $(pkg-config --cflags --libs libsecret-1) -o "$RUNNER_TEMP/probe"
           timeout 45 bash tool/keyring_test.sh "$RUNNER_TEMP/probe"
+          timeout 180 bash tool/run_keyring_model.sh
       - name: Probe Windows DPAPI across processes
         if: runner.os == 'Windows' && !cancelled()
         working-directory: mobile

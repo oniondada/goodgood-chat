@@ -12,9 +12,9 @@ Every row must pass A–D before release. A build alone leaves all four gates op
 |---|---|---|
 | iOS | Keychain, device passcode removal, APNs | Pending |
 | Android | Keystore, backup exclusion, FCM | Pending |
-| Windows | DPAPI or Credential Locker, signed installer | Pending |
-| macOS | Keychain, sandbox, signing and notarization | Pending |
-| Linux | Secret Service, locked or missing keyring, package verification | Pending |
+| Windows | DPAPI probe passed, signed installer pending | Pending |
+| macOS | Data Protection Keychain bridge, signed sandbox and notarization pending | Pending |
+| Linux | Secret Service probe passed with GNOME Keyring, package verification pending | Pending |
 | Chrome | Web gates below, Android and desktop | Pending |
 | Edge | Web gates below, Windows | Pending |
 | Safari | Web gates below, iOS and macOS | Pending |
@@ -23,3 +23,7 @@ Every row must pass A–D before release. A build alone leaves all four gates op
 Desktop release gates include clean install, cold launch, upgrade preserving protected queues, interrupted update recovery, uninstall and reinstall data isolation on each OS. Native Flutter runners are development targets. No installers are published.
 
 Web gates cover responsive layouts at 320/768/1440 px, keyboard, HTTPS, CSP, Origin/CSRF, session expiry across tabs, private browsing, storage eviction, service worker upgrades, weak network replay and notification support or explicit fallback. The Go browser baseline uses its own transport. Flutter dart:io code cannot compile as web without a browser adapter. Share the Go contract and sync fixtures first.
+
+## Desktop development evidence · 9e41ecf
+
+[CI](https://github.com/oniondada/goodgood-chat/actions/runs/51204887410) built Windows and Linux Debug clients and ran the respective cross-process DPAPI and isolated libsecret probes. Local Linux also exercised Flutter state restoration over a test channel using an isolated GNOME keyring. The test server simulated lost acknowledgements. The separate Go HTTPS test exercised live message exchange. All release gates remain pending, including signed macOS Keychain behavior and installer lifecycle. Windows DPAPI and Linux Secret Service do not protect against malicious code already running as the same OS user.

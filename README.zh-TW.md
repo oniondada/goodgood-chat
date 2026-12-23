@@ -1,5 +1,7 @@
 # GoodGood Chat · 0.1.0-rc.1
 
+桌面恢復實驗採用 Windows DPAPI、macOS 鑰匙圈與 Linux Secret Service。程序重啟後需要上線登入，詳見[限制與測試](docs/RECOVERY.md)。
+
 正式版必須提供 Android、iOS、Windows、macOS、Linux 可安裝原生客戶端，以及支援 Chrome、Edge、Safari、Firefox 的網頁版。目前仍在開發，詳見[驗收矩陣](docs/PLATFORMS.md)與[本機恢復限制](docs/RECOVERY.md)。
 
 [Flutter + Go 手機開發版](mobile/README.md) · 本機 HTTPS 雙帳號測試。下方保留網頁基準版。

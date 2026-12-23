@@ -1,5 +1,7 @@
 # GoodGood Chat · 0.1.0-rc.1
 
+Desktop recovery experiments use current-user DPAPI, macOS Keychain and Linux Secret Service. Online sign-in is required after restart. See [limitations and tests](docs/RECOVERY.md).
+
 Required releases include Android, iOS, installable native Windows, macOS and Linux clients, and web access in Chrome, Edge, Safari and Firefox. See [acceptance gates](docs/PLATFORMS.md) and [experimental device recovery](docs/RECOVERY.md). All release gates remain open.
 
 [Flutter + Go development client](mobile/README.md) · Mobile sources and real HTTPS tests. The web baseline remains available below.
