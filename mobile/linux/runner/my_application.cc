@@ -3,6 +3,30 @@
 #include <flutter_linux/flutter_linux.h>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "recovery.h"
+
+static void recovery_call(FlMethodChannel*, FlMethodCall* call, gpointer) {
+  FlValue* args = fl_method_call_get_args(call);
+  if (args && fl_value_get_type(args) == FL_VALUE_TYPE_MAP) {
+    auto key = fl_value_lookup_string(args, "slot");
+    auto payload = fl_value_lookup_string(args, "data");
+    recovery::Bytes data;
+    if (payload && fl_value_get_type(payload) == FL_VALUE_TYPE_UINT8_LIST &&
+        fl_value_get_length(payload) > 0) {
+      const auto bytes = fl_value_get_uint8_list(payload);
+      data.assign(bytes, bytes + fl_value_get_length(payload));
+    }
+    std::string method(fl_method_call_get_name(call));
+    if (key && fl_value_get_type(key) == FL_VALUE_TYPE_STRING &&
+        recovery::Access(method, fl_value_get_string(key), data)) {
+      g_autoptr(FlValue) value = method == "read" && !data.empty()
+          ? fl_value_new_uint8_list(data.data(), data.size()) : fl_value_new_null();
+      fl_method_call_respond_success(call, value, nullptr);
+      return;
+    }
+  }
+  fl_method_call_respond_error(call, "storage", "Unavailable", nullptr, nullptr);
+}
 
 struct _MyApplication {
   GtkApplication parent_instance;
@@ -19,6 +43,8 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
+  GtkWindow* active = gtk_application_get_active_window(GTK_APPLICATION(application));
+  if (active) { gtk_window_present(active); return; }
 
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
@@ -55,6 +81,11 @@ static void my_application_activate(GApplication* application) {
   gtk_widget_realize(GTK_WIDGET(view));
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  g_autoptr(FlMethodChannel) channel = fl_method_channel_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)),
+      "goodgood/recovery", FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(channel, recovery_call, nullptr, nullptr);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
@@ -125,5 +156,5 @@ MyApplication* my_application_new() {
 
   return MY_APPLICATION(g_object_new(my_application_get_type(),
                                      "application-id", APPLICATION_ID, "flags",
-                                     G_APPLICATION_NON_UNIQUE, nullptr));
+                                     static_cast<GApplicationFlags>(0), nullptr));
 }

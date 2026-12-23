@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'recovery.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -8,14 +6,7 @@ import 'package:flutter/services.dart';
 import 'api.dart';
 import 'model.dart';
 
-void main() => runApp(
-  GoodGood(
-    ChatModel(
-      ChatApi.new,
-      storage: Platform.isAndroid || Platform.isIOS ? Recovery() : null,
-    ),
-  ),
-);
+void main() => runApp(GoodGood(ChatModel(ChatApi.new, storage: Recovery())));
 
 class GoodGood extends StatefulWidget {
   final ChatModel model;

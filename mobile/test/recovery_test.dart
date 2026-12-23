@@ -8,9 +8,13 @@ import 'package:goodgood_chat/recovery.dart';
 class Memory extends Recovery {
   final db = <String, String>{};
   Completer<void>? gate;
-  bool broken = false;
+  bool broken = false, locked = false;
   @override
-  Future<String?> read(String slot) async => db[slot];
+  Future<String?> read(String slot) async {
+    if (locked) throw StateError('locked');
+    return db[slot];
+  }
+
   @override
   Future<void> write(String slot, String snapshot) async {
     await gate?.future;
@@ -20,6 +24,7 @@ class Memory extends Recovery {
 
   @override
   Future<void> clear(String slot) async {
+    if (locked) throw StateError('locked');
     db.remove(slot);
   }
 }
@@ -178,5 +183,39 @@ void main() {
     server.down = false;
     await m.refresh();
     expect(server.attempts, 1);
+  });
+
+  test('locked store never overwrites or hydrates a previous queue', () async {
+    await pending();
+    final before = store.db.values.single;
+    store.locked = true;
+    await start();
+    expect(m.storageWarning, isNotEmpty);
+    expect(m.rooms, isEmpty);
+    m.open(m.contacts.single);
+    await settle(m);
+    m.draft(m.current!, 'volatile');
+    await m.saved;
+    expect(store.db.values.single, before);
+    expect(server.attempts, 0);
+    await m.logout();
+    await m.saved;
+    expect(m.storageWarning, contains('清除'));
+    await m.login('b', 'synthetic-password');
+    expect(m.rooms, isEmpty);
+    expect(server.attempts, 0);
+  });
+  test('misplaced or corrupt snapshot never triggers a send', () async {
+    await pending();
+    final raw = store.db.values.single;
+    for (final value in [raw, '[invalid']) {
+      store.db['b'.padLeft(32, '0')] = value;
+      await start('b');
+      expect(m.storageWarning, isNotEmpty);
+      expect(m.rooms, isEmpty);
+      expect(server.attempts, 0);
+      m.dispose();
+    }
+    await start('c');
   });
 }

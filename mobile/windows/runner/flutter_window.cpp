@@ -1,4 +1,7 @@
 #include "flutter_window.h"
+#include <flutter/method_channel.h>
+#include <flutter/standard_method_codec.h>
+#include "recovery.h"
 
 #include <optional>
 
@@ -25,6 +28,33 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  using Value = flutter::EncodableValue;
+  using Map = flutter::EncodableMap;
+  flutter::MethodChannel<Value> channel(flutter_controller_->engine()->messenger(),
+      "goodgood/recovery", &flutter::StandardMethodCodec::GetInstance());
+  channel.SetMethodCallHandler([](const auto& call, auto result) {
+    const auto* args = std::get_if<Map>(call.arguments());
+    if (args) {
+      auto key = args->find(Value("slot"));
+      auto payload = args->find(Value("data"));
+      const auto* slot = key == args->end() ? nullptr :
+          std::get_if<std::string>(&key->second);
+      recovery::Bytes data;
+      if (payload != args->end()) {
+        const auto* bytes = std::get_if<recovery::Bytes>(&payload->second);
+        if (bytes) data = *bytes;
+      }
+      if (slot && recovery::Access(call.method_name(), *slot, data)) {
+        if (call.method_name() == "read" && !data.empty()) {
+          result->Success(Value(data));
+        } else {
+          result->Success();
+        }
+        return;
+      }
+    }
+    result->Error("storage", "Unavailable");
+  });
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {

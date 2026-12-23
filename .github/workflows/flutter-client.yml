@@ -1,7 +1,7 @@
-name: Flutter client
+name: Desktop recovery
 on:
   push:
-    branches: [feature/native-recovery]
+    branches: [feature/desktop-recovery]
 permissions:
   contents: read
 jobs:
@@ -38,15 +38,7 @@ jobs:
         working-directory: mobile
         run: python3 smoke.py
       - if: runner.os == 'Linux' && !cancelled()
-        working-directory: mobile
-        run: |
-          set -o pipefail
-          flutter build apk --debug --no-pub 2>&1 | tee "$RUNNER_TEMP/android.log" || {
-            grep -E '^(e: |Error: |FAILURE: )' "$RUNNER_TEMP/android.log" | head -5 | sed 's/^/::error::/'
-            exit 1
-          }
-      - if: runner.os == 'Linux' && !cancelled()
-        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev gnome-keyring dbus-daemon
       - if: runner.os == 'Linux' && !cancelled()
         working-directory: mobile
         run: flutter build linux --debug --no-pub
@@ -60,3 +52,19 @@ jobs:
       - if: runner.os == 'macOS' && !cancelled()
         working-directory: mobile
         run: flutter build macos --debug --no-pub
+      - name: Probe isolated Linux keyring across processes
+        if: runner.os == 'Linux' && !cancelled()
+        working-directory: mobile
+        run: |
+          g++ -std=c++14 -Wall -Werror -Ilinux/runner tool/recovery_probe.cpp $(pkg-config --cflags --libs libsecret-1) -o "$RUNNER_TEMP/probe"
+          timeout 45 bash tool/keyring_test.sh "$RUNNER_TEMP/probe"
+      - name: Probe Windows DPAPI across processes
+        if: runner.os == 'Windows' && !cancelled()
+        working-directory: mobile
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          cl /EHsc /std:c++17 /Iwindows\runner tool\recovery_probe.cpp crypt32.lib advapi32.lib || exit /b 1
+          recovery_probe.exe write || exit /b 1
+          recovery_probe.exe read || exit /b 1
+          recovery_probe.exe clear || exit /b 1
