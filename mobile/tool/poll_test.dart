@@ -10,8 +10,31 @@ import 'package:goodgood_chat/main.dart';
 
 class Network extends HttpOverrides {}
 
+const push = bool.fromEnvironment('PUSH');
+const dir = String.fromEnvironment('GG_METER');
+Future<void> waitFor(bool Function() condition) async {
+  for (int i = 0; i < 500; i++) {
+    if (condition()) return;
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+  }
+  throw StateError('condition timed out');
+}
+
+int traffic() => int.parse(File('$dir/bytes').readAsStringSync());
+int rss() =>
+    int.parse(
+      RegExp(r'VmRSS:\s+(\d+)')
+          .firstMatch(
+            File('/proc/${const String.fromEnvironment("GG_PID")}/status')
+                .readAsStringSync(),
+          )!
+          .group(1)!,
+    ) *
+    1024;
 void main() {
-  testWidgets('Three foreground models with normal polling', (tester) async {
+  testWidgets('Three foreground models with the selected transport', (
+    tester,
+  ) async {
     final first = Stopwatch()..start();
     await tester.pumpWidget(GoodGood(ChatModel(ChatApi.new)));
     expect(find.text('登入'), findsOneWidget);
@@ -23,9 +46,10 @@ void main() {
       HttpOverrides.global = prior;
     });
     final result = await tester.runAsync(() async {
-      final a = ChatModel(ChatApi.new),
-          b = ChatModel(ChatApi.new),
-          x = ChatModel(ChatApi.new);
+      final api = ChatApi();
+      final a = ChatModel(() => api, useHints: push),
+          b = ChatModel(ChatApi.new, useHints: push),
+          x = ChatModel(ChatApi.new, useHints: push);
       final models = [a, b, x];
       final register = ChatApi();
       try {
@@ -36,9 +60,22 @@ void main() {
         await a.login('alice', p);
         await b.login('bob', q);
         await x.login('bob', q);
+        if (push) await waitFor(() => models.every((m) => m.receivingHints));
         await a.action('invite', {'code': b.code});
-        await b.refresh();
+        if (push) {
+          await waitFor(() => b.contacts.isNotEmpty);
+        } else {
+          await b.refresh();
+        }
         await b.action('accept', {'room': b.contacts.single.id});
+        if (push) {
+          await waitFor(
+            () => models.every(
+              (m) =>
+                  m.contacts.isNotEmpty && m.contacts.single.state == "friends",
+            ),
+          );
+        }
         for (final m in models) {
           await m.refresh();
           m.open(m.contacts.single);
@@ -63,11 +100,58 @@ void main() {
           }
           samples.add(watch.elapsedMicroseconds / 1000);
         }
+        await Future<void>.delayed(const Duration(milliseconds: 600));
+        final before = traffic();
+        await Future<void>.delayed(const Duration(seconds: 32));
+        final idle = traffic() - before,
+            serverRSS = rss(),
+            clientRSS = ProcessInfo.currentRss;
+        int? reconnect, catchup;
+        if (push) {
+          expect(models.every((m) => m.receivingHints), true);
+          final flag = File('$dir/outage')..writeAsStringSync('1');
+          await waitFor(() => models.every((m) => !m.receivingHints));
+          a.send('fallback');
+          await waitFor(() => b.current!.messages.first.body == 'fallback');
+          x.foreground(false);
+          final room = a.current!.contact.id;
+          for (int i = 0; i < 105; i++) {
+            final item = {
+              'room': room,
+              'body': 'gap$i',
+              'token': ChatApi.token(),
+            };
+            final ack = await api.call('send', item);
+            if (i == 104) expect(await api.call('send', item), ack);
+          }
+          final watch = Stopwatch()..start();
+          flag.deleteSync();
+          x.foreground(true);
+          await waitFor(() => x.current!.messages.first.body == 'gap104');
+          catchup = watch.elapsedMilliseconds;
+          expect(
+            x.current!.messages.map((e) => e.body).toList(),
+            List.generate(50, (i) => 'gap${104 - i}'),
+          );
+          await waitFor(() => models.every((m) => m.receivingHints));
+          reconnect = watch.elapsedMilliseconds;
+          await a.action('block', {'room': room});
+          await waitFor(() => b.current == null && x.current == null);
+          await expectLater(
+            api.call('sync', {'room': room}),
+            throwsA(isA<Failure>()),
+          );
+        }
         return jsonEncode({
+          'push': push,
+          'idle32': idle,
+          'serverRSS': serverRSS,
+          'catchup': catchup,
+          'reconnect': reconnect,
           'widgetMs': widgetMs,
           'setupMs': setup,
           'samples': samples,
-          'debugRSS': ProcessInfo.currentRss,
+          'debugRSS': clientRSS,
         });
       } finally {
         register.close();

@@ -47,6 +47,7 @@ type app struct {
 	host     string
 	dummy    []byte
 	mu       sync.Mutex
+	watches  map[*watch]bool
 	sessions map[string]session
 	hits     map[string]int
 	reset    time.Time
@@ -103,9 +104,12 @@ func (a *app) limit(key string, max int) bool {
 	a.hits[key]++
 	return a.hits[key] > max
 }
-func (a *app) exec(q string, args ...any) {
-	_, err := a.db.Exec(q, args...)
+func (a *app) exec(q string, args ...any) bool {
+	res, err := a.db.Exec(q, args...)
 	must(err)
+	n, err := res.RowsAffected()
+	must(err)
+	return n > 0
 }
 func (a *app) list(q string, args ...any) [][]any {
 	rows, err := a.db.Query(q, args...)
@@ -153,7 +157,7 @@ func (a *app) login(w http.ResponseWriter, path string, p input, old string) res
 	if bcrypt.CompareHashAndPassword(hash, []byte(p.Password)) != nil || err != nil {
 		return result{401, "帳號或密碼錯誤"}
 	}
-	delete(a.sessions, old)
+	a.revoke(old)
 	id := random(32)
 	a.sessions[id] = session{name, random(32), time.Now().Add(lifetime)}
 	setCookie(w, id, int(lifetime.Seconds()))
@@ -166,7 +170,7 @@ func (a *app) action(w http.ResponseWriter, r *http.Request, p input) result {
 	defer a.mu.Unlock()
 	for id, s := range a.sessions {
 		if !time.Now().Before(s.expires) {
-			delete(a.sessions, id)
+			a.revoke(id)
 		}
 	}
 	id := ""
@@ -195,7 +199,7 @@ func (a *app) action(w http.ResponseWriter, r *http.Request, p input) result {
 	}
 	switch path {
 	case "/logout":
-		delete(a.sessions, id)
+		a.revoke(id)
 		setCookie(w, "", -1)
 		return ok
 	case "/contacts":
@@ -211,7 +215,11 @@ func (a *app) action(w http.ResponseWriter, r *http.Request, p input) result {
 		if !codePattern.MatchString(p.Code) {
 			return bad
 		}
-		a.exec("INSERT OR IGNORE INTO links(src,dst,state) SELECT ?,name,'pending' FROM users WHERE code=? AND name!=?", me, p.Code, me)
+		if a.exec("INSERT OR IGNORE INTO links(src,dst,state) SELECT ?,name,'pending' FROM users WHERE code=? AND name!=?", me, p.Code, me) {
+			var other string
+			must(a.db.QueryRow("SELECT name FROM users WHERE code=?", p.Code).Scan(&other))
+			a.hint(me, other)
+		}
 		return ok
 	}
 	var src, dst, state string
@@ -229,11 +237,13 @@ func (a *app) action(w http.ResponseWriter, r *http.Request, p input) result {
 			return denied
 		}
 		a.exec("DELETE FROM links WHERE id=?", p.Room)
+		a.hint(me)
 		return ok
 	}
 	switch path {
 	case "/block":
 		a.exec("UPDATE links SET src=?,dst=?,state='blocked' WHERE id=?", me, peer, p.Room)
+		a.hint(me, peer)
 		return ok
 	case "/accept", "/reject":
 		if dst != me || state != "pending" {
@@ -244,6 +254,7 @@ func (a *app) action(w http.ResponseWriter, r *http.Request, p input) result {
 		} else {
 			a.exec("DELETE FROM links WHERE id=?", p.Room)
 		}
+		a.hint(me, peer)
 		return ok
 	}
 	if state != "friends" {
@@ -271,16 +282,20 @@ func (a *app) action(w http.ResponseWriter, r *http.Request, p input) result {
 			return bad
 		}
 		// A cursor must identify an actual message in this conversation.
-		a.exec(`INSERT INTO reads(room,reader,upto)
+		if a.exec(`INSERT INTO reads(room,reader,upto)
  SELECT room,?,id FROM texts WHERE room=? AND id=?
- ON CONFLICT(room,reader) DO UPDATE SET upto=max(upto,excluded.upto)`, me, p.Room, p.Upto)
+ ON CONFLICT(room,reader) DO UPDATE SET upto=excluded.upto WHERE excluded.upto>upto`, me, p.Room, p.Upto) {
+			a.hint(me)
+		}
 		return ok
 	case "/send":
 		body := strings.TrimSpace(p.Body)
 		if len(body) == 0 || len([]rune(body)) > 1000 || !codePattern.MatchString(p.Token) {
 			return bad
 		}
-		a.exec("INSERT OR IGNORE INTO texts(room,sender,body,stamp,token) VALUES(?,?,?,?,?)", p.Room, me, body, time.Now().Unix(), p.Token)
+		if a.exec("INSERT OR IGNORE INTO texts(room,sender,body,stamp,token) VALUES(?,?,?,?,?)", p.Room, me, body, time.Now().Unix(), p.Token) {
+			a.hint(me, peer)
+		}
 		var original string
 		var cursor int64
 		must(a.db.QueryRow("SELECT body,id FROM texts WHERE room=? AND sender=? AND token=?", p.Room, me, p.Token).Scan(&original, &cursor))
@@ -307,6 +322,8 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == "GET" {
 		switch r.URL.Path {
+		case "/events":
+			a.events(w, r)
 		case "/":
 			w.Header().Set("Content-Type", "text/html;charset=utf-8")
 			w.Write(html)

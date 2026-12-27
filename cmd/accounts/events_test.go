@@ -1,0 +1,109 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+)
+
+func TestWSS(t *testing.T) {
+	a := newApp(":memory:", "")
+	defer a.db.Close()
+	ts := httptest.NewUnstartedServer(a)
+	a.host = ts.Listener.Addr().String()
+	origin := "https://" + a.host
+	a.exec("INSERT INTO links(src,dst,state) VALUES('alice','bob','friends')")
+	for _, u := range []string{"alice", "bob", "eve", "short"} {
+		a.sessions[u] = session{u, u + "-proof", time.Now().Add(time.Minute)}
+	}
+	ts.StartTLS()
+	defer ts.Close()
+	d := websocket.Dialer{TLSClientConfig: ts.Client().Transport.(*http.Transport).TLSClientConfig}
+	dial := func(u, o, proof string, status int) *websocket.Conn {
+		t.Helper()
+		h := http.Header{}
+		h.Set("Cookie", cookieName+"="+u)
+		h.Set("Origin", o)
+		h.Set("X-Session", proof)
+		c, r, e := d.Dial("wss://"+a.host+"/events", h)
+		if r == nil || r.StatusCode != status {
+			t.Fatalf("expected %d got %v %v", status, r, e)
+		}
+		if c != nil {
+			t.Cleanup(func() { c.Close() })
+		}
+		return c
+	}
+	open := func(u string) *websocket.Conn { return dial(u, origin, u+"-proof", 101) }
+	call := func(user, path string, p input) result {
+		r := httptest.NewRequest("POST", origin+path, nil)
+		r.AddCookie(&http.Cookie{Name: cookieName, Value: user})
+		r.Header.Set("X-Session", user+"-proof")
+		return a.action(httptest.NewRecorder(), r, p)
+	}
+	read := func(c *websocket.Conn, want string) {
+		t.Helper()
+		c.SetReadDeadline(time.Now().Add(time.Second))
+		_, b, err := c.ReadMessage()
+		if want == "closed" {
+			if err == nil || strings.Contains(err.Error(), "timeout") {
+				t.Fatalf("expected close, got %q %v", b, err)
+			}
+		} else if want == "silent" {
+			if err == nil || !strings.Contains(err.Error(), "timeout") {
+				t.Fatalf("unexpected notification %q %v", b, err)
+			}
+		} else if err != nil || string(b) != want {
+			t.Fatalf("got %q %v", b, err)
+		}
+	}
+	dial("bob", "https://example.org", "bob-proof", 403)
+	dial("bob", origin, "wrong", 403)
+	dial("unknown", origin, "bad", 401)
+	bob, eve := open("bob"), open("eve")
+	msg := input{Room: 1, Token: strings.Repeat("a", 32), Body: "synthetic"}
+	if call("eve", "/send", msg).status != 403 {
+		t.Fatal("nonmember")
+	}
+	ack := call("alice", "/send", msg)
+	if ack.status != 200 {
+		t.Fatal(ack)
+	}
+	read(bob, "sync")
+	if call("alice", "/send", msg) != ack {
+		t.Fatal("retry")
+	}
+	read(eve, "silent")
+	read(bob, "silent")
+	bob.Close()
+	bob = open("bob")
+	call("alice", "/block", input{Room: 1})
+	read(bob, "sync")
+	if call("bob", "/sync", input{Room: 1}).status != 403 || call("alice", "/send", msg).status != 403 {
+		t.Fatal("blocked")
+	}
+	call("bob", "/logout", input{})
+	read(bob, "closed")
+	dial("bob", origin, "bob-proof", 401)
+	a.mu.Lock()
+	a.sessions["short"] = session{"short", "short-proof", time.Now().Add(200 * time.Millisecond)}
+	a.mu.Unlock()
+	read(open("short"), "closed")
+	dial("short", origin, "short-proof", 401)
+	writer := open("alice")
+	if err := writer.WriteMessage(websocket.TextMessage, []byte("input")); err != nil {
+		t.Fatal(err)
+	}
+	read(writer, "closed")
+	for i := 0; i < 6; i++ {
+		open("alice")
+	}
+	for i := 0; i < 14; i++ {
+		dial("alice", origin, "alice-proof", 429)
+	}
+	call("alice", "/logout", input{})
+}

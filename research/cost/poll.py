@@ -1,7 +1,7 @@
 """Run the Flutter entry point against the real account service, never a user DB."""
 
 from pathlib import Path
-import base64, os, subprocess, tempfile, time, socket
+import base64, os, subprocess, tempfile, time, socket, sys
 
 here = Path(__file__).resolve().parents[2] / "mobile"
 with tempfile.TemporaryDirectory() as folder:
@@ -30,18 +30,18 @@ with tempfile.TemporaryDirectory() as folder:
         stderr=subprocess.DEVNULL,
     )
     subprocess.run(
-        ["go", "build", "-o", d / "accounts", "./cmd/accounts"],
+        ["go", "test", "-c", "-o", d / "accounts", "./cmd/accounts"],
         cwd=here.parent,
         check=True,
     )
     proc = subprocess.Popen(
-        [d / "accounts"],
+        [d / "accounts","-test.run=^TestMeter$"],
         env=dict(
             os.environ,
             KEY=str(key),
             CERT=str(cert),
             ACCOUNT_DB=str(d / "test.db"),
-            PORT="18467",
+            GG_METER=str(d),
         ),
     )
     try:
@@ -64,6 +64,9 @@ with tempfile.TemporaryDirectory() as folder:
                 "expanded",
                 "tool/poll_test.dart",
                 "--dart-define=CHAT_PORT=18467",
+                "--dart-define=GG_METER="+str(d),
+                "--dart-define=GG_PID="+str(proc.pid),
+                "--dart-define=PUSH="+str("--push" in sys.argv).lower(),
                 "--dart-define=CHAT_CA=" + base64.b64encode(cert.read_bytes()).decode(),
             ],
             cwd=here,

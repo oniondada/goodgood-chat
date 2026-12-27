@@ -39,6 +39,27 @@ class ChatApi {
     ).join();
   }
 
+  bool get canWatch => !_closed && _cookie.isNotEmpty && _session.isNotEmpty;
+
+  Future<WebSocket> events() async {
+    if (!canWatch) throw StateError('signed out');
+    final pending = WebSocket.connect(
+      Uri.parse(origin).replace(scheme: 'wss', path: '/events').toString(),
+      headers: {'Origin': origin, 'Cookie': _cookie, 'X-Session': _session},
+      compression: CompressionOptions.compressionOff,
+      customClient: _http,
+    );
+    return pending.timeout(
+      const Duration(seconds: 8),
+      onTimeout: () {
+        pending.then((s) {
+          s.close();
+        }, onError: (Object _) {});
+        throw TimeoutException('subscription');
+      },
+    );
+  }
+
   void close() {
     _closed = true;
     _cookie = _session = '';

@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:convert';
 import 'dart:math';
 
@@ -53,8 +54,82 @@ class ChatModel extends ChangeNotifier {
     this.factory, {
     this.storage,
     this.allowCold = false,
+    this.useHints = true,
     this.clock = DateTime.now,
   });
+  final bool useHints;
+  WebSocket? _socket;
+  Timer? _retry;
+  int _epoch = 0, _delay = 1;
+  bool _connecting = false, _again = false;
+  bool get receivingHints => _socket != null;
+
+  void _disconnect() {
+    _epoch++;
+    _retry?.cancel();
+    _retry = null;
+    _connecting = false;
+    final old = _socket;
+    _socket = null;
+    old?.close();
+  }
+
+  Future<void> _connect(ChatApi a) async {
+    if (!useHints ||
+        !live(a) ||
+        !signedIn ||
+        !visible ||
+        !a.canWatch ||
+        _connecting ||
+        _retry != null ||
+        receivingHints) {
+      return;
+    }
+    final epoch = _epoch;
+    _connecting = true;
+    void lost() {
+      if (!live(a) || epoch != _epoch) return;
+      _disconnect();
+      _retry = Timer(
+        Duration(milliseconds: 1000 * _delay + Random().nextInt(300)),
+        () {
+          _retry = null;
+          _connect(a);
+        },
+      );
+      _delay = min(30, _delay * 2);
+      // Revalidate promptly, including a remotely revoked session.
+      refresh();
+    }
+
+    try {
+      final socket = await a.events();
+      if (!live(a) || epoch != _epoch || !visible) {
+        socket.close();
+        return;
+      }
+      _connecting = false;
+      _socket = socket;
+      socket.pingInterval = const Duration(seconds: 20);
+      socket.listen(
+        (event) {
+          if (epoch != _epoch || !live(a)) return;
+          if (event != 'sync') {
+            lost();
+            return;
+          }
+          refresh();
+        },
+        onDone: lost,
+        onError: (Object _) => lost(),
+        cancelOnError: true,
+      );
+      refresh(); // Catch anything between the previous fetch and subscription.
+    } catch (_) {
+      lost();
+    }
+  }
+
   final bool allowCold;
   final DateTime Function() clock;
   int _issued = 0, _until = 0, _sessionEnd = 0, _generation = 0;
@@ -303,6 +378,9 @@ class ChatModel extends ChangeNotifier {
   }
 
   void reset() {
+    _disconnect();
+    _again = false;
+    _delay = 1;
     _generation++;
     _lockTimer?.cancel();
     preview = null;
@@ -353,11 +431,19 @@ class ChatModel extends ChangeNotifier {
       _expiry = Timer(Duration(seconds: res[1]), () {
         if (live(a)) logout();
       });
-      _timer = Timer.periodic(
-        const Duration(milliseconds: 1500),
-        (_) => refresh(),
-      );
+      _timer = Timer.periodic(const Duration(milliseconds: 1500), (timer) {
+        if (!live(a) || !visible) return;
+        if (!receivingHints ||
+            offline ||
+            checking ||
+            rooms.values.any((v) => !v.paused && v.queue.isNotEmpty) ||
+            timer.tick % 20 == 0) {
+          refresh();
+        }
+        if (receivingHints && timer.tick % 20 == 0) _delay = 1;
+      });
       await refresh();
+      _connect(a);
     } catch (e) {
       if (live(a)) notice = e is Failure ? e.message : '無法連線，請確認本機服務及憑證';
     } finally {
@@ -392,10 +478,13 @@ class ChatModel extends ChangeNotifier {
   void foreground(bool value) {
     visible = value;
     if (!value) {
+      _disconnect();
       lockLocal();
       checking = signedIn;
       update();
     } else {
+      final a = _api;
+      if (a != null) _connect(a);
       refresh();
       update();
     }
@@ -493,7 +582,11 @@ class ChatModel extends ChangeNotifier {
 
   Future<void> refresh() async {
     final a = _api;
-    if (a == null || !signedIn || _refreshing || !visible) return;
+    if (a == null || !signedIn || !visible) return;
+    if (_refreshing) {
+      _again = true;
+      return;
+    }
     _refreshing = true;
     try {
       final list = await a.call('contacts') as List;
@@ -542,22 +635,31 @@ class ChatModel extends ChangeNotifier {
       }
       final v = current;
       if (v == null || !visible) return;
-      final first = v.messages.isEmpty;
-      final page = await a.call('sync', {
-        'room': v.contact.id,
-        'after': first ? 0 : v.messages.first.id,
-      }) as List;
-      if (!live(a) || v != current || !visible) return;
-      if (page.isEmpty) return;
-      final next = page.map((r) => Message(r));
-      v.messages.insertAll(0, first ? next : next.toList().reversed);
-      if (v.messages.length > 50) v.messages.removeRange(50, v.messages.length);
-      save();
+      while (true) {
+        final first = v.messages.isEmpty;
+        final page = await a.call('sync', {
+          'room': v.contact.id,
+          'after': first ? 0 : v.messages.first.id,
+        }) as List;
+        if (!live(a) || v != current || !visible) return;
+        if (page.isEmpty) return;
+        final next = page.map((r) => Message(r));
+        v.messages.insertAll(0, first ? next : next.toList().reversed);
+        if (v.messages.length > 50) {
+          v.messages.removeRange(50, v.messages.length);
+        }
+        save();
+        if (first || page.length < 50) break;
+      }
     } catch (e) {
       if (live(a)) handle(a, e);
     } finally {
       if (live(a)) {
         _refreshing = false;
+        if (_again) {
+          _again = false;
+          refresh();
+        }
         update();
       }
     }
