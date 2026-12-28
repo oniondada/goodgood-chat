@@ -107,3 +107,18 @@ func TestWSS(t *testing.T) {
 	}
 	call("alice", "/logout", input{})
 }
+
+func TestPendingHintsCoalesce(t *testing.T) {
+	w := &watch{user: "alice", wake: make(chan struct{}, 1)}
+	a := &app{watches: map[*watch]bool{w: true}}
+	a.hint("alice")
+	a.hint("alice")
+	if len(w.wake) != 1 {
+		t.Fatal("expected one pending hint")
+	}
+	<-w.wake
+	a.hint("alice")
+	if len(w.wake) != 1 {
+		t.Fatal("new hint lost after draining pending hint")
+	}
+}
