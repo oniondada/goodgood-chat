@@ -122,3 +122,22 @@ func TestPendingHintsCoalesce(t *testing.T) {
 		t.Fatal("new hint lost after draining pending hint")
 	}
 }
+
+func TestResumeCursorSkipsOtherRooms(t *testing.T) {
+	a := newApp(":memory:", "127.0.0.1:8443")
+	defer a.db.Close()
+	a.sessions["active"] = session{"alice", "proof", time.Now().Add(time.Minute)}
+	a.exec("INSERT INTO links(src,dst,state) VALUES('alice','bob','friends'),('alice','carol','friends')")
+	a.exec("INSERT INTO texts(room,sender,body) VALUES(1,'bob','seen'),(2,'carol','other'),(1,'bob','missed')")
+
+	r := httptest.NewRequest("POST", "https://"+a.host+"/sync", strings.NewReader(`{"room":1,"after":1}`))
+	r.AddCookie(&http.Cookie{Name: cookieName, Value: "active"})
+	r.Header.Set("Origin", "https://"+a.host)
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("X-Session", "proof")
+	w := httptest.NewRecorder()
+	a.ServeHTTP(w, r)
+	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `[[3,"bob","missed",null]]` {
+		t.Fatalf("unexpected catch-up: %d %s", w.Code, w.Body.String())
+	}
+}
