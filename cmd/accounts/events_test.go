@@ -141,3 +141,33 @@ func TestResumeCursorSkipsOtherRooms(t *testing.T) {
 		t.Fatalf("unexpected catch-up: %d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestBlockRevokesPendingCatchup(t *testing.T) {
+	a := newApp(":memory:", "127.0.0.1:8443")
+	defer a.db.Close()
+	for _, user := range []string{"alice", "bob"} {
+		a.sessions[user] = session{user, user + "-proof", time.Now().Add(time.Minute)}
+	}
+	a.exec("INSERT INTO links(src,dst,state) VALUES('alice','bob','friends')")
+	a.exec("INSERT INTO texts(room,sender,body) VALUES(1,'alice','seen'),(1,'alice','pending')")
+	post := func(user, path, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "https://"+a.host+path, strings.NewReader(body))
+		r.AddCookie(&http.Cookie{Name: cookieName, Value: user})
+		r.Header.Set("Origin", "https://"+a.host)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Session", user+"-proof")
+		w := httptest.NewRecorder()
+		a.ServeHTTP(w, r)
+		return w
+	}
+	const cursor = `{"room":1,"after":1}`
+	if w := post("bob", "/sync", cursor); w.Code != 200 || !strings.Contains(w.Body.String(), "pending") {
+		t.Fatal("expected pending message before block")
+	}
+	if post("alice", "/block", `{"room":1}`).Code != 200 {
+		t.Fatal("block failed")
+	}
+	if w := post("bob", "/sync", cursor); w.Code != 403 || strings.Contains(w.Body.String(), "pending") {
+		t.Fatal("stale cursor exposed a blocked conversation")
+	}
+}
