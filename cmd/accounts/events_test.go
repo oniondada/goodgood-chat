@@ -171,3 +171,34 @@ func TestBlockRevokesPendingCatchup(t *testing.T) {
 		t.Fatal("stale cursor exposed a blocked conversation")
 	}
 }
+
+func TestOldCursorAfterRefriend(t *testing.T) {
+	a := newApp(":memory:", "127.0.0.1:8443")
+	defer a.db.Close()
+	for _, user := range []string{"alice", "bob"} {
+		a.sessions[user] = session{user, user + "-proof", time.Now().Add(time.Minute)}
+	}
+	a.exec("INSERT INTO links(src,dst,state) VALUES('alice','bob','blocked')")
+	a.exec("INSERT INTO texts(room,sender,body) VALUES(1,'alice','seen'),(1,'alice','old')")
+	post := func(user, path, body string, want int) string {
+		t.Helper()
+		r := httptest.NewRequest("POST", "https://"+a.host+path, strings.NewReader(body))
+		r.Header.Set("Origin", "https://"+a.host)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Session", user+"-proof")
+		r.AddCookie(&http.Cookie{Name: cookieName, Value: user})
+		w := httptest.NewRecorder()
+		a.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s got %d, want %d", path, w.Code, want)
+		}
+		return strings.TrimSpace(w.Body.String())
+	}
+	post("alice", "/unblock", `{"room":1}`, 200)
+	a.exec("INSERT INTO links(src,dst,state) VALUES('alice','bob','pending')")
+	post("bob", "/accept", `{"room":2}`, 200)
+	post("bob", "/sync", `{"room":1,"after":1}`, 403)
+	if got := post("bob", "/sync", `{"room":2,"after":1}`, 200); got != "[]" {
+		t.Fatalf("old history leaked into new room: %s", got)
+	}
+}
